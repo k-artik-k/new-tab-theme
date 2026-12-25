@@ -2,17 +2,42 @@
   const root = window.TabOS;
   const { dom, state } = root.core;
 
-  function showAutocomplete(items) {
+  function positionAutocomplete() {
+    if (!dom.autocomplete.classList.contains('show')) return;
+    const anchor = dom.cmdInput.closest('.input-line') || dom.cmdInput;
+    const rect = anchor.getBoundingClientRect();
+    const gap = 6;
+    const spaceBelow = window.innerHeight - rect.bottom - gap - 12;
+    const spaceAbove = rect.top - gap - 12;
+    dom.autocomplete.style.left = `${Math.max(12, Math.min(rect.left, window.innerWidth - 260))}px`;
+    dom.autocomplete.style.minWidth = `${Math.min(340, Math.max(240, rect.width))}px`;
+    // Open below if above would clip near the top of the screen; otherwise open above cleanly
+    if (spaceBelow >= 150 || spaceBelow >= spaceAbove) {
+      dom.autocomplete.style.top = `${rect.bottom + gap}px`;
+      dom.autocomplete.style.bottom = 'auto';
+      dom.autocomplete.style.maxHeight = `${Math.max(80, Math.min(220, spaceBelow))}px`;
+    } else {
+      dom.autocomplete.style.bottom = `${window.innerHeight - rect.top + gap}px`;
+      dom.autocomplete.style.top = 'auto';
+      dom.autocomplete.style.maxHeight = `${Math.max(80, Math.min(220, spaceAbove))}px`;
+    }
+  }
+
+  function showAutocomplete(items, withSlash) {
     state.activeCompletion = 0;
+    dom.autocomplete.dataset.slash = withSlash ? '1' : '0';
     dom.autocomplete.innerHTML = items.map(([key, value], i) =>
       `<div class="ac-item ${i === 0 ? 'active' : ''}" data-key="${root.utils.escapeHtml(key)}">
-        <span>/${root.utils.escapeHtml(key)}</span><span class="ac-desc">${root.utils.escapeHtml(value.desc)}</span>
+        <span>${withSlash ? '/' : ''}${root.utils.escapeHtml(key)}</span><span class="ac-desc">${root.utils.escapeHtml(value.desc)}</span>
       </div>`
     ).join('');
     dom.autocomplete.classList.add('show');
+    positionAutocomplete();
     dom.autocomplete.querySelectorAll('.ac-item').forEach(item => {
       item.addEventListener('click', () => {
-        dom.cmdInput.value = `/${item.dataset.key}`;
+        const prefix = dom.autocomplete.dataset.slash === '1' ? '/' : '';
+        const clean = item.dataset.key.replace(/\s*(<[^>]+>|\[[^\]]+\]).*$/, '');
+        dom.cmdInput.value = `${prefix}${clean} `;
         hideAutocomplete();
         dom.cmdInput.focus();
       });
@@ -30,14 +55,18 @@
     items[Math.max(state.activeCompletion, 0)].classList.remove('active');
     state.activeCompletion = (state.activeCompletion + dir + items.length) % items.length;
     items[state.activeCompletion].classList.add('active');
+    if (items[state.activeCompletion].scrollIntoView) {
+      items[state.activeCompletion].scrollIntoView({ block: 'nearest' });
+    }
   }
 
   function acceptAutocomplete() {
     const items = dom.autocomplete.querySelectorAll('.ac-item');
     if (!items.length) return;
+    const prefix = dom.autocomplete.dataset.slash === '1' ? '/' : '';
     const key = items[Math.max(state.activeCompletion, 0)].dataset.key;
     const insert = key.replace(/\s*(<[^>]+>|\[[^\]]+\]).*$/, '');
-    dom.cmdInput.value = `/${insert}${insert.endsWith(' ') ? '' : ' '}`;
+    dom.cmdInput.value = `${prefix}${insert}${insert.endsWith(' ') ? '' : ' '}`;
     hideAutocomplete();
   }
 
@@ -69,14 +98,23 @@
         acceptAutocomplete();
       } else if (e.key === 'Escape') {
         hideAutocomplete();
+        if (root.commands.cancelConfirm && root.commands.cancelConfirm()) {
+          dom.cmdInput.value = '';
+        }
       }
     });
 
     dom.cmdInput.addEventListener('input', () => {
       const value = dom.cmdInput.value;
-      if (value.startsWith('/') && value.length > 1) {
-        const matches = root.commands.completions(value.slice(1));
-        if (matches.length) showAutocomplete(matches);
+      const trimmed = value.trimStart();
+      if (!trimmed || (trimmed.startsWith('/') && trimmed.length < 2) || trimmed.startsWith('+ ')) {
+        return hideAutocomplete();
+      }
+      const withSlash = trimmed.startsWith('/');
+      const query = withSlash ? trimmed.slice(1) : trimmed;
+      if (query.length >= 1 && query.split(/\s+/).length <= 2) {
+        const matches = root.commands.completions(query);
+        if (matches.length) showAutocomplete(matches, withSlash);
         else hideAutocomplete();
       } else {
         hideAutocomplete();
@@ -84,18 +122,22 @@
     });
 
     document.addEventListener('keydown', e => {
+      if (root.games && root.games.runtime && root.games.runtime.state !== 'idle') return;
       const noteEditor = document.getElementById('noteEditor');
       const todoInput = document.getElementById('todoInput');
-      if (e.target === noteEditor || e.target === todoInput) return;
+      const noteSearch = document.getElementById('noteSearch');
+      if (e.target === noteEditor || e.target === todoInput || e.target === noteSearch) return;
       if (!e.ctrlKey && !e.altKey && !e.metaKey && e.key.length === 1) dom.cmdInput.focus();
     });
 
-    // Tap-outside-to-close autocomplete (mobile + desktop)
+    // Tap-outside-to-close autocomplete & keep anchored on resize/scroll
     document.addEventListener('pointerdown', e => {
       if (!dom.autocomplete.contains(e.target) && e.target !== dom.cmdInput) {
         hideAutocomplete();
       }
     });
+    window.addEventListener('resize', positionAutocomplete);
+    dom.terminalBody.addEventListener('scroll', positionAutocomplete, { passive: true });
   }
 
   function boot() {
@@ -109,9 +151,22 @@
     root.commands.init();
     bindInput();
 
+    // Auto-load snow engine only if user left it enabled
+    if (root.storage.loadSnow().enabled) {
+      if (root.rain && root.rain.settings && root.rain.settings().enabled) {
+        root.rain.setEnabled(false);
+      }
+      root.commands.ensureSnow(true).then(snow => snow.setEnabled(true, { silentIntro: false })).catch(() => {});
+    }
+
     const config = root.config.get();
-    if (config.startupAnim !== false) {
+    let alreadyBooted = false;
+    try { alreadyBooted = sessionStorage.getItem('tabosBooted') === '1'; } catch {}
+    if (config.startupAnim !== false && !alreadyBooted) {
+      try { sessionStorage.setItem('tabosBooted', '1'); } catch {}
       runStartupAnimation();
+    } else {
+      dom.cmdInput.focus();
     }
   }
 
@@ -133,7 +188,7 @@
       timers.forEach(t => clearTimeout(t));
       output.innerHTML = '';
       if (termWindow) termWindow.classList.remove('startup-flicker');
-      root.core.appendOutput(`welcome back, ${root.utils.escapeHtml(root.config.get().user)}. type /help or ? for commands.`, 'success');
+      root.core.appendOutput(`welcome, ${root.utils.escapeHtml(root.config.get().user)}.`, 'success');
       // Typing effect for prompt
       if (promptEl) {
         promptEl.style.visibility = 'visible';

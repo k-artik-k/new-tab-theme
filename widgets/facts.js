@@ -110,10 +110,12 @@
   }
 
   function init() {
+    const target = document.getElementById('factText');
+    if (root.layout && !root.layout.isVisible('facts')) {
+      if (target) target.textContent = getFact(mode);
+      return;
+    }
     show();
-    document.addEventListener('visibilitychange', () => {
-      if (!document.hidden) show();
-    });
   }
 
   root.facts = {

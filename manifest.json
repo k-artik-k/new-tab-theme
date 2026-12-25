@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "New Tab",
   "short_name": "TabOS",
-  "version": "4.0.0",
+  "version": "5.0.0",
   "description": "A local-first terminal new tab distro with commands, terminal rain, facts, todos, notes, and retro games.",
   "chrome_url_overrides": {
     "newtab": "index.html"
@@ -18,6 +18,6 @@
   },
   "offline_enabled": true,
   "content_security_policy": {
-    "extension_pages": "script-src 'self'; object-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com;"
+    "extension_pages": "script-src 'self'; object-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self';"
   }
 }

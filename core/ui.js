@@ -1,128 +1,7 @@
 (function () {
   const root = window.TabOS = window.TabOS || {};
   const storage = root.storage;
-
-  function clamp(value, min, max) {
-    return Math.min(max, Math.max(min, Number(value) || 0));
-  }
-
-  function escapeHtml(value) {
-    return String(value).replace(/[&<>"']/g, ch => ({
-      '&': '&amp;',
-      '<': '&lt;',
-      '>': '&gt;',
-      '"': '&quot;',
-      "'": '&#39;',
-    }[ch]));
-  }
-
-  function formatDate(date) {
-    const y = date.getFullYear();
-    const m = String(date.getMonth() + 1).padStart(2, '0');
-    const d = String(date.getDate()).padStart(2, '0');
-    return `${d}-${m}-${y}`;
-  }
-
-  function parseDateValue(value) {
-    const v = String(value || '').toLowerCase();
-    const d = new Date();
-    d.setHours(0, 0, 0, 0);
-    if (v === 'today') return formatDate(d);
-    if (v === 'tomorrow') {
-      d.setDate(d.getDate() + 1);
-      return formatDate(d);
-    }
-    if (/^\d{2}-\d{2}-\d{4}$/.test(v)) return v;
-    return null;
-  }
-
-  function parseLocalDate(value) {
-    if (!value) return null;
-    const [d, m, y] = value.split('-').map(Number);
-    if (!y || !m || !d) return null;
-    return new Date(y, m - 1, d);
-  }
-
-  function pick(items) {
-    return items[Math.floor(Math.random() * items.length)];
-  }
-
-  function parseExpr(str) {
-    let pos = 0;
-    function peek() {
-      while (pos < str.length && /\s/.test(str[pos])) pos++;
-      return str[pos] || '';
-    }
-    function parsePrimary() {
-      peek();
-      if (str[pos] === '(') {
-        pos++;
-        const v = parseAddSub();
-        peek();
-        if (str[pos] === ')') pos++; else throw new Error(')');
-        return v;
-      }
-      const match = str.slice(pos).match(/^(?:\d+(?:\.\d*)?|\.\d+)/);
-      if (!match) throw new Error('num');
-      pos += match[0].length;
-      return Number(match[0]);
-    }
-    function parseUnary() {
-      peek();
-      if (str[pos] === '-') { pos++; return -parseUnary(); }
-      if (str[pos] === '+') { pos++; return parseUnary(); }
-      return parsePow();
-    }
-    function parsePow() {
-      let b = parsePrimary();
-      peek();
-      if (pos + 1 < str.length && str[pos] === '*' && str[pos + 1] === '*') {
-        pos += 2;
-        const exp = parseUnary();
-        if (Math.abs(b) > 1 && Math.abs(exp) > 300) return Infinity;
-        b = b ** exp;
-      }
-      return b;
-    }
-    function parseMulDiv() {
-      let l = parseUnary();
-      while (true) {
-        peek();
-        if (str[pos] === '*' && str[pos + 1] !== '*') { pos++; l *= parseUnary(); }
-        else if (str[pos] === '/') { pos++; l /= parseUnary(); }
-        else if (str[pos] === '%') { pos++; l %= parseUnary(); }
-        else break;
-      }
-      return l;
-    }
-    function parseAddSub() {
-      let l = parseMulDiv();
-      while (true) {
-        peek();
-        if (str[pos] === '+') { pos++; l += parseMulDiv(); }
-        else if (str[pos] === '-') { pos++; l -= parseMulDiv(); }
-        else break;
-      }
-      return l;
-    }
-    const r = parseAddSub();
-    peek();
-    if (pos < str.length) throw new Error('end');
-    return r;
-  }
-
-  function tryMath(expr) {
-    const s = expr.trim();
-    if (!s || s.startsWith('/')) return null;
-    if (!/^[\d\s+\-*/().%^]+$/.test(s)) return null;
-    if (!/[+\-*/%^]/.test(s)) return null;
-    try {
-      const result = parseExpr(s.replace(/\^/g, '**'));
-      return typeof result === 'number' && isFinite(result) ? result : null;
-    } catch {
-      return null;
-    }
-  }
+  const { escapeHtml, formatDate, parseLocalDate } = root.utils;
 
   const dom = {
     cmdInput: document.getElementById('cmdInput'),
@@ -130,16 +9,12 @@
     autocomplete: document.getElementById('autocomplete'),
     terminalBody: document.getElementById('terminalBody'),
     clock: document.getElementById('clock'),
-    analogHour: document.getElementById('analogHour'),
-    analogMinute: document.getElementById('analogMinute'),
-    analogSecond: document.getElementById('analogSecond'),
-    uptime: document.getElementById('uptime'),
+    statusText: document.getElementById('statusText'),
     calendarTitle: document.getElementById('calTitle'),
     calendarDays: document.getElementById('calDays'),
   };
 
   const state = {
-    startTime: Date.now(),
     history: storage.getJson(storage.keys.history, []),
     historyIndex: -1,
     activeCompletion: -1,
@@ -167,6 +42,8 @@
     state.historyIndex = -1;
   }
 
+  let lastDayKey = '';
+
   function updateClock() {
     const now = new Date();
     const rawH = now.getHours();
@@ -174,23 +51,35 @@
     const s = now.getSeconds();
     const ampm = rawH >= 12 ? 'PM' : 'AM';
     const h12 = rawH % 12 || 12;
-    dom.clock.textContent = `${String(h12).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')} ${ampm}`;
-    if (dom.analogHour && dom.analogMinute && dom.analogSecond) {
-      const hourAngle = ((rawH % 12) + m / 60) * 30;
-      const minuteAngle = (m + s / 60) * 6;
-      const ms = now.getMilliseconds();
-      const secondAngle = (s + ms / 1000) * 6;
-      dom.analogHour.style.transform = `translateX(-50%) rotate(${hourAngle}deg)`;
-      dom.analogMinute.style.transform = `translateX(-50%) rotate(${minuteAngle}deg)`;
-      dom.analogSecond.style.transform = `translateX(-50%) rotate(${secondAngle}deg)`;
+    const hh = String(h12).padStart(2, '0');
+    const mm = String(m).padStart(2, '0');
+    const ss = String(s).padStart(2, '0');
+    dom.clock.innerHTML = `${hh}:${mm}<span class="clock-sec">:${ss}</span><span class="clock-ampm">${ampm}</span>`;
+    const dayKey = `${now.getFullYear()}-${now.getMonth()}-${now.getDate()}`;
+    if (dayKey !== lastDayKey) {
+      lastDayKey = dayKey;
+      updateStatus();
     }
   }
 
-  function updateUptime() {
-    const diff = Math.floor((Date.now() - state.startTime) / 1000);
-    const m = Math.floor(diff / 60);
-    const s = diff % 60;
-    dom.uptime.textContent = `up ${m}m ${s}s`;
+  function updateStatus() {
+    if (!dom.statusText) return;
+    const now = new Date();
+    const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    const mons = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const dateLabel = `${days[now.getDay()]} ${now.getDate()} ${mons[now.getMonth()]}`;
+    const todayStr = formatDate(now);
+    const active = root.todo && root.todo.stats ? root.todo.stats().active : 0;
+    const overdue = root.todo && root.todo.all ? root.todo.all().filter(t => {
+      if (t.done || !t.due) return false;
+      const d = parseLocalDate(t.due);
+      const today = parseLocalDate(todayStr);
+      return d && today && d < today;
+    }).length : 0;
+    let html = escapeHtml(dateLabel);
+    if (active > 0) html += ` · ${active} active`;
+    if (overdue > 0) html += ` · <span class="status-due">${overdue} overdue</span>`;
+    dom.statusText.innerHTML = html;
   }
 
   let cachedTodoVersion = null;
@@ -271,32 +160,31 @@
   }
 
   let clockInterval = null;
-  let uptimeInterval = null;
 
   function startCoreIntervals() {
     clearInterval(clockInterval);
-    clearInterval(uptimeInterval);
     clockInterval = setInterval(updateClock, 1000);
-    uptimeInterval = setInterval(updateUptime, 1000);
   }
 
   function initCore() {
     updateClock();
-    updateUptime();
+    updateStatus();
     renderCalendar();
     startCoreIntervals();
 
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) {
         clearInterval(clockInterval);
-        clearInterval(uptimeInterval);
       } else {
         updateClock();
-        updateUptime();
+        updateStatus();
         renderCalendar();
         startCoreIntervals();
       }
     });
+
+    // Disable browser context menu globally
+    document.addEventListener('contextmenu', e => e.preventDefault());
 
     // ALT key blur reveal
     document.addEventListener('keydown', e => {
@@ -307,7 +195,6 @@
     });
   }
 
-
   root.core = {
     dom,
     state,
@@ -316,18 +203,8 @@
     echoCommand,
     saveHistory,
     updateClock,
-    updateUptime,
+    updateStatus,
     renderCalendar,
     routeTo,
-  };
-
-  root.utils = {
-    clamp,
-    escapeHtml,
-    formatDate,
-    parseDateValue,
-    parseLocalDate,
-    pick,
-    tryMath,
   };
 })();

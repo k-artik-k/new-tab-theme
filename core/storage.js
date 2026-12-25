@@ -6,8 +6,6 @@
     host: 'tabos',
     distro: 'tabos',
     accent: '#39c5bb',
-    layoutTheme: 'terminal',
-    layoutEdit: false,
     startupAnim: true,
   };
 
@@ -20,11 +18,11 @@
     thunder: true,
   };
 
-  const DEFAULT_POMODORO = {
-    duration: 25 * 60,
-    remaining: 25 * 60,
-    running: false,
-    endAt: null,
+  const DEFAULT_SNOW = {
+    enabled: false,
+    weather: 'calm',
+    windOffset: 0,
+    sound: false,
   };
 
   const keys = {
@@ -33,13 +31,13 @@
     disabledShortcuts: 'disabledShortcuts',
     history: 'cmdHistory',
     notes: 'stickyNotes',
+    noteDraft: 'noteDraft',
     todos: 'todos',
     rain: 'rainSettings',
+    snow: 'snowSettings',
     factMode: 'factMode',
-    pomodoro: 'pomodoro',
     leaderboard: 'chickenLeaderboard',
     blurState: 'blurState',
-    widgetLayout: 'widgetLayout',
     widgetVisibility: 'widgetVisibility',
   };
 
@@ -61,7 +59,7 @@
     defaults: {
       config: DEFAULT_CONFIG,
       rain: DEFAULT_RAIN,
-      pomodoro: DEFAULT_POMODORO,
+      snow: DEFAULT_SNOW,
     },
     getRaw(key) {
       return localStorage.getItem(key);
@@ -71,9 +69,6 @@
     },
     getJson: safeJson,
     setJson,
-    remove(key) {
-      localStorage.removeItem(key);
-    },
     loadConfig() {
       const stored = safeJson(keys.config, {});
       if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return { ...DEFAULT_CONFIG };
@@ -92,32 +87,34 @@
       setJson(keys.config, config);
     },
     loadRain() {
-      return { ...DEFAULT_RAIN, ...safeJson(keys.rain, {}) };
+      const stored = safeJson(keys.rain, {});
+      return stored && typeof stored === 'object' && !Array.isArray(stored) ? { ...DEFAULT_RAIN, ...stored } : { ...DEFAULT_RAIN };
     },
     saveRain(rain) {
       setJson(keys.rain, rain);
     },
-    loadPomodoro() {
-      return { ...DEFAULT_POMODORO, ...safeJson(keys.pomodoro, {}) };
+    loadSnow() {
+      const stored = safeJson(keys.snow, {});
+      return stored && typeof stored === 'object' && !Array.isArray(stored) ? { ...DEFAULT_SNOW, ...stored } : { ...DEFAULT_SNOW };
     },
-    savePomodoro(pomodoro) {
-      setJson(keys.pomodoro, pomodoro);
+    saveSnow(snow) {
+      setJson(keys.snow, snow);
     },
     describe() {
       return [
-        `${keys.config}: identity, layout theme, and accent`,
+        `${keys.config}: identity and accent`,
         `${keys.userShortcuts}: custom shortcuts`,
         `${keys.disabledShortcuts}: disabled built-in shortcuts`,
         `${keys.history}: command history`,
-        `${keys.notes}: sticky notes`,
+        `${keys.notes}: notes`,
+        `${keys.noteDraft}: unsaved note draft`,
         `${keys.todos}: tasks`,
-        `${keys.rain}: rain engine settings`,
+        `${keys.rain}: rain settings`,
+        `${keys.snow}: snow settings`,
         `${keys.factMode}: fact mode`,
-        `${keys.pomodoro}: focus timer state`,
         `${keys.leaderboard}: chicken scores`,
-        `${keys.blurState}: blur/privacy state`,
-        `${keys.widgetLayout}: per-theme widget geometry`,
-        `${keys.widgetVisibility}: visible dashboard widgets`,
+        `${keys.blurState}: blur state`,
+        `${keys.widgetVisibility}: widget visibility`,
       ];
     },
   };
