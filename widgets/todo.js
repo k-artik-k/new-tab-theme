@@ -1,7 +1,7 @@
 (function () {
   const root = window.TabOS = window.TabOS || {};
   const storage = root.storage;
-  const { clamp, escapeHtml, parseDateValue } = root.utils;
+  const { escapeHtml, parseDateValue } = root.utils;
   const { appendOutput } = root.core;
   const { normalizeTodo, parseTodoInput, nextRecurringDue, dueClass, formatLine } = root.todoParser;
 
@@ -43,16 +43,19 @@
     return todo;
   }
 
+  function toggleById(id) {
+    const idx = todos.findIndex(t => t.id === id);
+    if (idx >= 0) toggle(idx);
+  }
+
   function toggle(index) {
     const todo = todos[index];
     if (!todo) return;
     if (!todo.done && todo.recur !== 'none') {
       todo.due = nextRecurringDue(todo);
-      todo.progress = 0;
       todo.done = false;
     } else {
       todo.done = !todo.done;
-      todo.progress = todo.done ? 100 : Math.min(todo.progress, 90);
     }
     saveTodos();
     render();
@@ -66,7 +69,24 @@
     render();
   }
 
-  function createItem(todo, index) {
+  function orderedEntries() {
+    const active = [];
+    const completed = [];
+    todos.forEach((todo, index) => {
+      if (todo.done) completed.push({ todo, index });
+      else active.push({ todo, index });
+    });
+    const merged = [...active, ...completed];
+    merged.forEach((entry, i) => { entry.num = i + 1; });
+    return { active, completed, merged };
+  }
+
+  function displayNumOf(index) {
+    const found = orderedEntries().merged.find(e => e.index === index);
+    return found ? found.num : index + 1;
+  }
+
+  function createItem(todo, index, num) {
     const div = document.createElement('div');
     div.className = `todo-item${todo.done ? ' done' : ''}`;
     div.draggable = true;
@@ -97,27 +117,20 @@
       s.textContent = label;
       parent.appendChild(s);
     }
-    addDetail(details, `#${index + 1}`);
+    addDetail(details, `#${num}`);
     if (todo.due) addDetail(details, `due ${todo.due}`, `todo-due ${dueClass(todo.due)}`);
     if (todo.recur !== 'none') addDetail(details, `recur ${todo.recur}`);
-    addDetail(details, `${todo.progress}%`);
 
-    const progress = document.createElement('div');
-    progress.className = 'todo-progress';
-    const fill = document.createElement('div');
-    fill.className = 'todo-progress-fill';
-    fill.style.width = `${todo.progress}%`;
-    progress.appendChild(fill);
-
-    div.append(check, priority, text, del, details, progress);
+    div.append(check, priority, text, del, details);
 
     const triggerToggle = () => {
+      const targetId = todo.id;
       if (!todo.done) {
         if (div.classList.contains('completing')) return;
         div.classList.add('completing');
-        setTimeout(() => toggle(index), 170);
+        setTimeout(() => toggleById(targetId), 170);
       } else {
-        toggle(index);
+        toggleById(targetId);
       }
     };
     check.addEventListener('click', e => {
@@ -152,14 +165,9 @@
     els.list.innerHTML = '';
     els.completedList.innerHTML = '';
 
-    const active = [];
-    const completed = [];
-    todos.forEach((todo, index) => {
-      if (todo.done) completed.push({ todo, index });
-      else active.push({ todo, index });
-    });
+    const { active, completed } = orderedEntries();
     const filtered = filter === 'all' ? active : active.filter(({ todo }) => todo.priority === filter);
-    filtered.forEach(({ todo, index }) => els.list.appendChild(createItem(todo, index)));
+    filtered.forEach(({ todo, index, num }) => els.list.appendChild(createItem(todo, index, num)));
     if (!filtered.length && !active.length) els.list.innerHTML = '<div class="empty-hint">empty</div>';
     else if (!filtered.length) els.list.innerHTML = '<div class="empty-hint">none</div>';
 
@@ -169,7 +177,7 @@
       els.completedToggleBtn.textContent = `${completedExpanded ? 'v' : '>'} completed (${completed.length})`;
       if (completedExpanded) {
         els.completedList.style.display = 'flex';
-        completed.forEach(({ todo, index }) => els.completedList.appendChild(createItem(todo, index)));
+        completed.forEach(({ todo, index, num }) => els.completedList.appendChild(createItem(todo, index, num)));
       } else {
         els.completedList.style.display = 'none';
       }
@@ -181,10 +189,12 @@
 
   function byId(id) {
     const normalized = String(id || '').replace(/^#/, '');
-    const stableIndex = todos.findIndex(todo => todo.id === normalized);
-    if (stableIndex >= 0) return { todo: todos[stableIndex], index: stableIndex };
-    const index = Number(id) - 1;
-    return { todo: todos[index], index };
+    const { merged } = orderedEntries();
+    const stable = merged.find(e => e.todo.id === normalized);
+    if (stable) return stable;
+    const n = Number(normalized);
+    if (Number.isInteger(n) && n >= 1 && n <= merged.length) return merged[n - 1];
+    return { todo: undefined, index: -1, num: 0 };
   }
 
   function handle(words, original) {
@@ -194,12 +204,12 @@
 
     if (!sub || sub === 'list' || sub === 'ls' || sub === 'l' || sub === 'show' || sub === 'all') {
       const mode = sub === 'all' ? 'all' : (words[2] || 'active');
-      let list = todos.map((todo, index) => ({ todo, index }));
+      let list = orderedEntries().merged;
       if (mode === 'active') list = list.filter(({ todo }) => !todo.done);
       if (mode === 'done') list = list.filter(({ todo }) => todo.done);
       if (mode === 'high' || mode === 'low') list = list.filter(({ todo }) => todo.priority === mode);
       if (!list.length) return appendOutput('empty', 'info');
-      appendOutput(`<pre>${escapeHtml(list.map(({ todo, index }) => formatLine(todo, index)).join('\n'))}</pre>`, 'info');
+      appendOutput(`<pre>${escapeHtml(list.map(({ todo, num }) => formatLine(todo, num)).join('\n'))}</pre>`, 'info');
       return;
     }
     if (sub === 'restore' || sub === 'undelete') {
@@ -215,74 +225,63 @@
     if (sub === 'add' || sub === 'a' || sub === 'new' || sub === '+') {
       const text = rawParts.slice(2).join(' ').trim();
       const todo = add(text);
-      if (!todo) appendOutput('example: t buy milk ! @tmr (flags: ! @today @fri weekly 50%)', 'error');
-      else appendOutput(`added #${todos.length}: ${escapeHtml(todo.text)}${todo.priority === 'high' ? ' [!]' : ''}${todo.due ? ` @${todo.due}` : ''}`, 'success');
+      if (!todo) appendOutput('example: t buy milk ! @tmr (flags: ! @today @fri weekly)', 'error');
+      else appendOutput(`added #${displayNumOf(todos.length - 1)}: ${escapeHtml(todo.text)}${todo.priority === 'high' ? ' [!]' : ''}${todo.due ? ` @${todo.due}` : ''}`, 'success');
       return;
     }
     if (sub === 'done' || sub === 'd' || sub === 'check' || sub === 'ok' || sub === 'finish' || sub === 'complete' || sub === 'toggle' || sub === 'x') {
-      const { todo, index } = byId(words[2]);
+      const { todo, index, num } = byId(words[2]);
       if (!todo) return appendOutput('usage: done 1  (or t done &lt;id&gt;)', 'error');
       toggle(index);
-      appendOutput(`${todo.done ? 'done' : 'updated'}: #${index + 1} ${escapeHtml(todo.text)}`, 'success');
+      appendOutput(`${todo.done ? 'done' : 'updated'}: #${num} ${escapeHtml(todo.text)}`, 'success');
       return;
     }
     if (sub === 'undo' || sub === 'reopen' || sub === 'open') {
-      const { todo, index } = byId(words[2]);
+      const { todo, index, num } = byId(words[2]);
       if (!todo) return appendOutput('usage: t undo 1', 'error');
       todo.done = false;
-      todo.progress = Math.min(todo.progress, 90);
       saveTodos();
       render();
-      appendOutput(`reopened: #${index + 1} ${escapeHtml(todo.text)}`, 'success');
+      appendOutput(`reopened: #${num} ${escapeHtml(todo.text)}`, 'success');
       return;
     }
     if (sub === 'delete' || sub === 'del' || sub === 'rm' || sub === 'remove' || sub === 'drop' || sub === '-') {
-      const { todo, index } = byId(words[2]);
+      const { todo, index, num } = byId(words[2]);
       if (!todo) return appendOutput('t del &lt;id&gt;', 'error');
       const [removed] = todos.splice(index, 1);
       if (removed) lastDeletedTodo = { todo: removed, index, at: Date.now() };
       saveTodos();
       render();
-      appendOutput(`deleted: #${index + 1} ${escapeHtml(removed.text)}`, 'success');
+      appendOutput(`deleted: #${num} ${escapeHtml(removed.text)}`, 'success');
       return;
     }
     if (sub === 'move' || sub === 'mv') {
-      const from = Number(words[2]) - 1;
-      const to = Number(words[3]) - 1;
-      if (!Number.isInteger(from) || !Number.isInteger(to)) return appendOutput('usage: t move <from> <to>', 'error');
-      reorder(from, to);
-      appendOutput(`moved: ${from + 1} -> ${to + 1}`, 'success');
+      const fromEntry = byId(words[2]);
+      const toEntry = byId(words[3]);
+      if (!fromEntry.todo || !toEntry.todo) return appendOutput('usage: t move <from> <to>', 'error');
+      reorder(fromEntry.index, toEntry.index);
+      appendOutput(`moved: ${fromEntry.num} -> ${toEntry.num}`, 'success');
       return;
     }
     if (sub === 'due') {
-      const { todo, index } = byId(words[2]);
+      const { todo, num } = byId(words[2]);
       if (!todo) return appendOutput('usage: t due 1 tomorrow|fri|25-12|clear', 'error');
       const next = words[3] === 'clear' ? null : parseDateValue(words[3]);
       if (words[3] !== 'clear' && !next) return appendOutput('invalid due date. try today, tmr, fri, 25-12', 'error');
       todo.due = next;
       saveTodos();
       render();
-      appendOutput(`due updated: #${index + 1}${next ? ` -> ${next}` : ' (cleared)'}`, 'success');
+      appendOutput(`due updated: #${num}${next ? ` -> ${next}` : ' (cleared)'}`, 'success');
       return;
     }
     if (sub === 'recur') {
-      const { todo, index } = byId(words[2]);
+      const { todo, num } = byId(words[2]);
       const recur = words[3];
       if (!todo || !['none', 'daily', 'weekly', 'monthly'].includes(recur)) return appendOutput('usage: t recur 1 none|daily|weekly|monthly', 'error');
       todo.recur = recur;
       saveTodos();
       render();
-      appendOutput(`recur updated: #${index + 1} -> ${recur}`, 'success');
-      return;
-    }
-    if (sub === 'progress' || sub === 'prog' || sub === '%') {
-      const { todo, index } = byId(words[2]);
-      if (!todo) return appendOutput('usage: t progress 1 50', 'error');
-      todo.progress = clamp(String(words[3] || '').replace('%', ''), 0, 100);
-      todo.done = todo.progress >= 100;
-      saveTodos();
-      render();
-      appendOutput(`progress: #${index + 1} ${todo.progress}%`, 'success');
+      appendOutput(`recur updated: #${num} -> ${recur}`, 'success');
       return;
     }
     if (sub === 'clear-done' || sub === 'clear' || sub === 'clean' || sub === 'cdone') {
@@ -297,7 +296,7 @@
     // Omitted verb: treat "t buy milk ! @tmr" directly as adding a task
     const added = add(bodyAfterCmd);
     if (added) {
-      appendOutput(`added #${todos.length}: ${escapeHtml(added.text)}${added.priority === 'high' ? ' [!]' : ''}${added.due ? ` @${added.due}` : ''}`, 'success');
+      appendOutput(`added #${displayNumOf(todos.length - 1)}: ${escapeHtml(added.text)}${added.priority === 'high' ? ' [!]' : ''}${added.due ? ` @${added.due}` : ''}`, 'success');
     } else {
       appendOutput('try: t buy milk ! @tmr | t | done 1 | t del 1', 'error');
     }

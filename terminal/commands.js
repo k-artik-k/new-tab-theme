@@ -32,7 +32,7 @@
   }
 
   const KNOWN_COMMANDS = ['help', 'clear', 'cls', 'time', 'history', 'widget', 'widgets', 'config',
-    'shortcut', 'shortcuts', 'rain', 'snow', 'fact', 'todo', 'game', 'blur', 'reset', 'cat', 'export', 'import', 'undo',
+    'shortcut', 'shortcuts', 'rain', 'snow', 'fact', 'todo', 'countdown', 'game', 'blur', 'reset', 'cat', 'export', 'import', 'undo',
     'accent', 'done', 'undone',
     'sudo', 'exit', 'hello', 'hi', 'coffee', '42',
     'yt', 'gpt', 'claude', 'rd', 'g',
@@ -88,6 +88,7 @@
     if (base === 'snow') return data.handleSnow(normalizedWords);
     if (base === 'fact') return root.facts.handle(normalizedWords);
     if (base === 'todo') return root.todo.handle(normalizedWords, commandLine);
+    if (base === 'countdown') return root.countdown.handle(normalizedWords, commandLine);
     if (base === 'game') return data.launchGame(normalizedWords);
     if (base === 'blur') return data.handleBlur(normalizedWords);
     if (base === 'reset') return data.handleReset();

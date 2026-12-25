@@ -148,6 +148,7 @@
     root.rain.init();
     root.notes.init();
     root.todo.init();
+    root.countdown.init();
     root.commands.init();
     bindInput();
 

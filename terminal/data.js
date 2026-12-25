@@ -159,6 +159,7 @@
     if (!data || typeof data !== 'object') return false;
     if (Array.isArray(data.notes)) storage.setJson(storage.keys.notes, data.notes);
     if (Array.isArray(data.todos)) storage.setJson(storage.keys.todos, data.todos);
+    if (Array.isArray(data.countdowns)) storage.setJson(storage.keys.countdowns, data.countdowns);
     if (data.shortcuts && typeof data.shortcuts === 'object') storage.setJson(storage.keys.userShortcuts, data.shortcuts);
     if (Array.isArray(data.disabledShortcuts)) storage.setJson(storage.keys.disabledShortcuts, data.disabledShortcuts);
     if (data.config && typeof data.config === 'object') storage.saveConfig({ ...storage.defaults.config, ...data.config });
@@ -171,6 +172,7 @@
     const data = {
       notes: root.notes ? root.notes.all() : [],
       todos: root.todo ? root.todo.all() : [],
+      countdowns: root.countdown ? root.countdown.all() : [],
       shortcuts: root.shortcuts ? root.shortcuts.user() : {},
       disabledShortcuts: root.shortcuts ? root.shortcuts.disabled() : [],
       config: root.config ? root.config.get() : {},

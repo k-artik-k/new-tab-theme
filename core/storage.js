@@ -39,6 +39,7 @@
     leaderboard: 'chickenLeaderboard',
     blurState: 'blurState',
     widgetVisibility: 'widgetVisibility',
+    countdowns: 'countdowns',
   };
 
   function safeJson(key, fallback) {
@@ -115,6 +116,7 @@
         `${keys.leaderboard}: chicken scores`,
         `${keys.blurState}: blur state`,
         `${keys.widgetVisibility}: widget visibility`,
+        `${keys.countdowns}: countdowns`,
       ];
     },
   };

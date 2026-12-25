@@ -43,6 +43,7 @@
   }
 
   let lastDayKey = '';
+  let lastMinuteKey = '';
 
   function updateClock() {
     const now = new Date();
@@ -55,19 +56,32 @@
     const mm = String(m).padStart(2, '0');
     const ss = String(s).padStart(2, '0');
     dom.clock.innerHTML = `${hh}:${mm}<span class="clock-sec">:${ss}</span><span class="clock-ampm">${ampm}</span>`;
+    const minKey = `${now.getFullYear()}-${now.getMonth()}-${now.getDate()}-${rawH}-${m}`;
+    if (minKey !== lastMinuteKey) {
+      lastMinuteKey = minKey;
+      updateStatus();
+    }
     const dayKey = `${now.getFullYear()}-${now.getMonth()}-${now.getDate()}`;
     if (dayKey !== lastDayKey) {
       lastDayKey = dayKey;
-      updateStatus();
+      if (root.countdown && root.countdown.render) root.countdown.render();
     }
+  }
+
+  function timeProgress(now) {
+    const startDay = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const nextDay = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+    const dayPct = Math.floor(((now - startDay) / (nextDay - startDay)) * 100);
+    const startYear = new Date(now.getFullYear(), 0, 1);
+    const nextYear = new Date(now.getFullYear() + 1, 0, 1);
+    const yearPct = Math.floor(((now - startYear) / (nextYear - startYear)) * 100);
+    return { dayPct, yearPct };
   }
 
   function updateStatus() {
     if (!dom.statusText) return;
     const now = new Date();
-    const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-    const mons = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-    const dateLabel = `${days[now.getDay()]} ${now.getDate()} ${mons[now.getMonth()]}`;
+    const { dayPct, yearPct } = timeProgress(now);
     const todayStr = formatDate(now);
     const active = root.todo && root.todo.stats ? root.todo.stats().active : 0;
     const overdue = root.todo && root.todo.all ? root.todo.all().filter(t => {
@@ -76,7 +90,7 @@
       const today = parseLocalDate(todayStr);
       return d && today && d < today;
     }).length : 0;
-    let html = escapeHtml(dateLabel);
+    let html = `day <span class="status-num">${dayPct}%</span> · year <span class="status-num">${yearPct}%</span>`;
     if (active > 0) html += ` · ${active} active`;
     if (overdue > 0) html += ` · <span class="status-due">${overdue} overdue</span>`;
     dom.statusText.innerHTML = html;

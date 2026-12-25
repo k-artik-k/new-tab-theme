@@ -6,6 +6,7 @@
     { id: 'calendar', selector: '#calendarPanel' },
     { id: 'todo', selector: '#todoPanel' },
     { id: 'notes', selector: '#stickyPanel' },
+    { id: 'countdown', selector: '#countdownPanel' },
     { id: 'facts', selector: '#factBar' },
   ];
 

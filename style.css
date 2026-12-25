@@ -55,6 +55,7 @@ html,body{height:100%;font-family:var(--font);background:var(--bg);color:var(--f
 .top-left,.top-right{display:flex;align-items:center;gap:10px}
 .distro-icon{color:var(--accent);font-size:13px}
 .status-text{color:var(--fg2);font-size:11px;letter-spacing:.02em;font-variant-numeric:tabular-nums}
+.status-num{color:var(--fg)}
 .status-due{color:var(--yellow)}
 .clock{font-family:var(--font);font-size:13px;font-weight:500;color:var(--fg);font-variant-numeric:tabular-nums;letter-spacing:.04em}
 .clock-sec{color:var(--fg2);font-size:11px;margin-left:1px}
@@ -104,10 +105,11 @@ html,body{height:100%;font-family:var(--font);background:var(--bg);color:var(--f
 .ac-item:hover .ac-desc,.ac-item.active .ac-desc{color:var(--bg2)}
 
 /* Peripheral calm hierarchy: stay quiet until hovered or focused */
-.calendar-panel,.todo-panel,.sticky-panel,.fact-bar{opacity:.58;transition:opacity .22s ease}
+.calendar-panel,.todo-panel,.sticky-panel,.countdown-panel,.fact-bar{opacity:.58;transition:opacity .22s ease}
 .calendar-panel:hover,.calendar-panel:focus-within,
 .todo-panel:hover,.todo-panel:focus-within,
 .sticky-panel:hover,.sticky-panel:focus-within,
+.countdown-panel:hover,.countdown-panel:focus-within,
 .fact-bar:hover{opacity:1}
 
 /* Calendar */
@@ -154,8 +156,6 @@ html,body{height:100%;font-family:var(--font);background:var(--bg);color:var(--f
 .todo-delete:hover{color:var(--red)}
 .todo-details{grid-column:3/5;display:flex;gap:8px;flex-wrap:wrap;color:var(--fg2);font-size:9px;line-height:1.4;cursor:default}
 .todo-due.due-soon{color:var(--yellow)}.todo-due.overdue{color:var(--red)}
-.todo-progress{grid-column:3/5;height:3px;background:var(--bg3);border-radius:999px;overflow:hidden}
-.todo-progress-fill{height:100%;width:0;background:var(--accent);transition:width .2s ease}
 .todo-completed-toggle{margin-top:6px;font-size:10px;color:var(--fg2);cursor:pointer;user-select:none}
 .todo-completed-toggle:hover{color:var(--accent)}
 .completed-list{max-height:15vh;opacity:.72}
@@ -227,6 +227,20 @@ html,body{height:100%;font-family:var(--font);background:var(--bg);color:var(--f
 .modal-btn.delete{background:transparent;color:var(--red);border-color:var(--red)}
 .modal-btn.delete:hover{background:var(--red);color:var(--bg)}
 
+/* Countdown (bottom-right, hidden when empty) */
+.countdown-panel{position:fixed;bottom:16px;right:20px;max-width:260px;max-height:22vh;overflow-y:auto;z-index:5}
+body:has(#factBar:not(.widget-hidden)) .countdown-panel{bottom:58px}
+.countdown-list{display:flex;flex-direction:column;gap:4px;align-items:flex-end}
+.cd-row{display:flex;align-items:center;gap:8px;font-size:11px;line-height:1.4;font-variant-numeric:tabular-nums}
+.cd-label{color:var(--fg2);max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cd-days{color:var(--fg);font-weight:700;min-width:34px;text-align:right}
+.cd-days.soon{color:var(--yellow)}
+.cd-days.today{color:var(--accent)}
+.cd-days.overdue{color:var(--red)}
+.cd-del{background:none;border:0;color:var(--fg2);font:inherit;font-size:10px;cursor:pointer;opacity:0;padding:0 2px}
+.cd-row:hover .cd-del{opacity:1}
+.cd-del:hover{color:var(--red)}
+
 /* Fact bar (opt-in via widget show facts) */
 .fact-bar{position:fixed;bottom:16px;right:16px;max-width:420px;display:flex;gap:8px;align-items:flex-start;z-index:5;font-size:12px;color:var(--fg2);line-height:1.5}
 .fact-icon{color:var(--accent);flex-shrink:0;margin-top:1px}
@@ -256,7 +270,7 @@ body.alt-reveal .blurred{filter:blur(0)!important;pointer-events:auto!important;
   .terminal-body{max-height:36vh}
   .todo-panel{top:auto;bottom:200px;left:14px;right:14px;width:auto;max-height:24vh;opacity:.9}
   .sticky-panel{bottom:14px;left:14px;right:14px;width:auto;max-height:22vh;opacity:.9}
-  .fact-bar{display:none}
+  .countdown-panel,.fact-bar{display:none}
 }
 @media(max-width:640px){
   .rain-bg,.snow-canvas{display:none!important}

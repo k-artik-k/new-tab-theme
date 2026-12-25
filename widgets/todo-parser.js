@@ -1,6 +1,6 @@
 (function () {
   const root = window.TabOS = window.TabOS || {};
-  const { clamp, formatDate, parseDateValue, parseLocalDate } = root.utils;
+  const { formatDate, parseDateValue, parseLocalDate } = root.utils;
 
   function makeId() {
     return `t${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
@@ -14,7 +14,6 @@
       priority: todo.priority === 'high' ? 'high' : 'low',
       due: todo.due || null,
       recur: todo.recur || 'none',
-      progress: clamp(todo.progress === undefined ? (todo.done ? 100 : 0) : todo.progress, 0, 100),
       createdAt: todo.createdAt || Date.now(),
     };
     if (!['none', 'daily', 'weekly', 'monthly'].includes(next.recur)) next.recur = 'none';
@@ -26,7 +25,6 @@
     let priority = 'low';
     let due = null;
     let recur = 'none';
-    let progress = 0;
 
     // Priority tokens: !, !!, !high, #high, #urgent, p1 / !low, #low, p2, p3
     if (/(^|\s)(!+|!(?:high|urgent)|#(?:high|urgent)|p1)(?=\s|$)/i.test(text)) priority = 'high';
@@ -75,13 +73,7 @@
     }).replace(/\s+/g, ' ').trim();
     if (strippedRecur) text = strippedRecur;
 
-    // Progress: NN%
-    text = text.replace(/(^|\s)([0-9]{1,3})%(?=\s|$)/g, (_, lead, p) => {
-      progress = clamp(p, 0, 100);
-      return lead;
-    });
-
-    return { text: text.replace(/\s+/g, ' ').trim(), priority, due, recur, progress };
+    return { text: text.replace(/\s+/g, ' ').trim(), priority, due, recur };
   }
 
   function nextRecurringDue(todo) {
@@ -106,11 +98,11 @@
     return '';
   }
 
-  function formatLine(todo, index) {
+  function formatLine(todo, num) {
     const done = todo.done ? 'x' : ' ';
     const due = todo.due ? ` due:${todo.due}` : '';
     const recur = todo.recur !== 'none' ? ` recur:${todo.recur}` : '';
-    return `${index + 1}. [${done}] ${todo.priority === 'high' ? '!' : '-'} ${todo.text} ${todo.progress}%${due}${recur}`;
+    return `${num}. [${done}] ${todo.priority === 'high' ? '!' : '-'} ${todo.text}${due}${recur}`;
   }
 
   root.todoParser = {

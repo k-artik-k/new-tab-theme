@@ -22,6 +22,7 @@
     sc: 'shortcut',
     f: 'fact',
     b: 'blur',
+    cd: 'countdown',
   };
 
   const BUILTIN_SHORTCUTS = {
@@ -80,6 +81,8 @@
     ['note tag <tag>', 'filter by tag'],
     ['note del <n>', 'delete note'],
     ['note pin <n>', 'pin note'],
+    ['cd <name> <date>', 'add countdown'],
+    ['cd del <n>', 'remove countdown'],
     ['undo', 'undo delete'],
     ['export', 'download backup'],
     ['import', 'restore backup'],
@@ -97,6 +100,7 @@
       ['done / del <id>', 'finish / remove'],
       ['note [text]', 'open / add note'],
       ['note ls|tags|pin', 'browse notes'],
+      ['cd <name> <date>', 'countdown'],
       ['snow [preset|off]', 'snowfall'],
       ['rain [preset|off]', 'rain'],
       ['s <q>', 'google search'],
@@ -116,7 +120,7 @@
       ['undone <id>', 'reopen'],
       ['t del <id>', 'delete'],
       ['t clear', 'clear done'],
-      ['! @tmr weekly 50%', 'flags'],
+      ['! @tmr weekly', 'flags'],
     ],
     rain: [
       ['rain on|off', 'toggle'],

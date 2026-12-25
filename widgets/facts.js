@@ -74,7 +74,9 @@
   }
 
   function show(selected = mode) {
-    typeFact(getFact(selected));
+    const fact = getFact(selected);
+    if (!root.layout || root.layout.isVisible('facts')) typeFact(fact);
+    return fact;
   }
 
   function setMode(next) {
@@ -86,8 +88,8 @@
   function handle(words) {
     const sub = words[1];
     if (!sub || sub === 'next') {
-      show();
-      appendOutput(`fact mode: ${escapeHtml(mode)}`, 'info');
+      const fact = show();
+      appendOutput(escapeHtml(fact), 'info');
       return;
     }
     if (sub === 'mode') {
