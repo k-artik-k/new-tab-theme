@@ -248,11 +248,11 @@
     }
 
     verticalFade(y) {
-      // Match claude.ai vertical alpha bands (no hard pop-in/out)
+      // Soft top fade; keep bottom subtle so full-tab snow accumulation stays crisp as it rises
       if (y < 95) return Math.max(0.08, y / 95);
-      const fadeStart = this.height - 230;
+      const fadeStart = this.height - 110;
       if (y > fadeStart) {
-        return Math.max(0.12, 1 - ((y - fadeStart) / 230) * 0.88);
+        return Math.max(0.35, 1 - ((y - fadeStart) / 110) * 0.65);
       }
       return 1;
     }

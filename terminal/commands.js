@@ -31,11 +31,19 @@
     return prev[b.length];
   }
 
+  function searchUrl(query, engineOverride) {
+    const engine = engineOverride || (root.config && root.config.get ? root.config.get().searchEngine : 'google') || 'google';
+    if (engine === 'brave') {
+      return { url: `https://search.brave.com/search?q=${encodeURIComponent(query)}`, label: `Brave: "${query}"` };
+    }
+    return { url: `https://www.google.com/search?q=${encodeURIComponent(query)}`, label: `search: "${query}"` };
+  }
+
   const KNOWN_COMMANDS = ['help', 'clear', 'cls', 'time', 'history', 'widget', 'widgets', 'config',
     'shortcut', 'shortcuts', 'rain', 'snow', 'fact', 'todo', 'countdown', 'game', 'blur', 'reset', 'cat', 'export', 'import', 'undo',
     'accent', 'done', 'undone',
     'sudo', 'exit', 'hello', 'hi', 'coffee', '42',
-    'yt', 'gpt', 'claude', 'rd', 'g',
+    'yt', 'gpt', 'claude', 'rd', 'g', 'brave',
     ...Object.keys(ALIAS_MAP)];
 
   function suggestCommand(word) {
@@ -52,6 +60,11 @@
     }
     return best;
   }
+
+  let coffeeOrigAccent = null;
+  let coffeeTimer = null;
+
+  const ZERO_ARG_COMMANDS = new Set(['clear', 'cls', 'c', 'hello', 'hi', '42', 'sudo', 'coffee', 'exit']);
 
   function handleSlash(commandLine) {
     const lowerLine = commandLine.toLowerCase().trim();
@@ -113,9 +126,15 @@
       const sub = commandLine.replace(/^\/?\S+\s+/, '').trim().replace(/^r\//i, '');
       return core.routeTo(`https://www.reddit.com/r/${encodeURIComponent(sub)}`, `Reddit: r/${sub}`);
     }
+    if (base === 'brave' && originalWords.length > 1) {
+      const q = commandLine.replace(/^\/?\S+\s+/, '').trim();
+      const s = searchUrl(q, 'brave');
+      return core.routeTo(s.url, s.label);
+    }
     if (base === 'g' && originalWords.length > 1) {
       const q = commandLine.replace(/^\/?\S+\s+/, '').trim();
-      return core.routeTo(`https://www.google.com/search?q=${encodeURIComponent(q)}`, `search: "${q}"`);
+      const s = searchUrl(q, rawBase === 's' ? undefined : 'google');
+      return core.routeTo(s.url, s.label);
     }
 
     if (base === 'sudo') return core.appendOutput('nice try. you\'re not root here.', 'error');
@@ -134,14 +153,25 @@
     }
     if (base === 'coffee') {
       core.appendOutput('brewing... ☕', 'success');
-      const orig = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
+      if (coffeeOrigAccent === null) {
+        coffeeOrigAccent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
+      }
       document.documentElement.style.setProperty('--accent', '#6f4e37');
-      setTimeout(() => document.documentElement.style.setProperty('--accent', orig), 1500);
+      clearTimeout(coffeeTimer);
+      coffeeTimer = setTimeout(() => {
+        if (coffeeOrigAccent !== null) {
+          document.documentElement.style.setProperty('--accent', coffeeOrigAccent);
+          coffeeOrigAccent = null;
+        }
+      }, 1500);
       return;
     }
     if (base === '42') return core.appendOutput('the answer to life, the universe, and everything.', 'info');
     if (lowerLine === 'rm -rf /' || lowerLine === 'rm -rf') {
       core.appendOutput('deleting system files...', 'error');
+      if (root.utils.prefersReducedMotion && root.utils.prefersReducedMotion()) {
+        return core.appendOutput('just kidding. nice try though.', 'success');
+      }
       document.body.style.transition = 'transform 0.05s';
       let shakes = 0;
       const shakeIv = setInterval(() => {
@@ -210,8 +240,11 @@
     if (math !== null) return core.appendOutput(`= ${math}`, 'info');
 
     const lowerCmd = command.toLowerCase().trim();
-    const firstWord = lowerCmd.split(/\s+/)[0];
-    if (KNOWN_COMMANDS.includes(firstWord) || lowerCmd === 'rm -rf /' || lowerCmd === 'rm -rf') {
+    const parts = lowerCmd.split(/\s+/);
+    const firstWord = parts[0];
+    const isZeroArgMatch = ZERO_ARG_COMMANDS.has(firstWord) && parts.length === 1;
+    const isMultiArgCmd = KNOWN_COMMANDS.includes(firstWord) && !ZERO_ARG_COMMANDS.has(firstWord);
+    if (isZeroArgMatch || isMultiArgCmd || lowerCmd === 'rm -rf /' || lowerCmd === 'rm -rf') {
       return handleSlash(command);
     }
 
@@ -228,6 +261,18 @@
     }
 
     const suggestion = suggestCommand(firstWord);
+    const wordCount = command.split(/\s+/).filter(Boolean).length;
+    // Prefer tight 1-edit typo hints over hijacking single-word typos to web search
+    if (wordCount === 1 && suggestion && levenshtein(firstWord, suggestion) === 1) {
+      return core.appendOutput(`unknown: ${escapeHtml(command)} · try <span style="color:var(--cyan)">${escapeHtml(suggestion)}</span>`, 'warn');
+    }
+
+    // Auto-search real queries (rejects random gibberish/greetings)
+    if (root.utils.looksLikeQuery && root.utils.looksLikeQuery(command)) {
+      const s = searchUrl(command);
+      return core.routeTo(s.url, s.label);
+    }
+
     core.appendOutput(
       suggestion
         ? `unknown: ${escapeHtml(command)} · try <span style="color:var(--cyan)">${escapeHtml(suggestion)}</span>`

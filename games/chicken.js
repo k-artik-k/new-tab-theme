@@ -424,9 +424,13 @@
     }
   }
 
+  function leaderboardKey() {
+    return (window.TabOS && window.TabOS.storage && window.TabOS.storage.keys.leaderboard) || 'chickenLeaderboard';
+  }
+
   function getLeaderboard() {
     try {
-      const parsed = JSON.parse(localStorage.getItem('chickenLeaderboard') || '[]');
+      const parsed = JSON.parse(localStorage.getItem(leaderboardKey()) || '[]');
       return Array.isArray(parsed) ? parsed : [];
     } catch {
       return [];
@@ -438,7 +442,7 @@
     lb.push({ score: points, date: new Date().toLocaleDateString() });
     lb.sort((a, b) => b.score - a.score);
     if (lb.length > 10) lb.length = 10;
-    localStorage.setItem('chickenLeaderboard', JSON.stringify(lb));
+    localStorage.setItem(leaderboardKey(), JSON.stringify(lb));
   }
 
   function renderLeaderboard(container, currentScore) {

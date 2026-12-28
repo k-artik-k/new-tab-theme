@@ -70,16 +70,20 @@
     hideAutocomplete();
   }
 
+  let historyDraft = '';
+
   function bindInput() {
     dom.cmdInput.addEventListener('keydown', e => {
       if (e.key === 'Enter') {
         hideAutocomplete();
+        historyDraft = '';
         root.commands.handle(dom.cmdInput.value);
         dom.cmdInput.value = '';
       } else if (e.key === 'ArrowUp') {
         e.preventDefault();
         if (dom.autocomplete.classList.contains('show')) return moveAutocomplete(-1);
         if (state.historyIndex < state.history.length - 1) {
+          if (state.historyIndex === -1) historyDraft = dom.cmdInput.value;
           state.historyIndex++;
           dom.cmdInput.value = state.history[state.historyIndex];
         }
@@ -91,7 +95,7 @@
           dom.cmdInput.value = state.history[state.historyIndex];
         } else {
           state.historyIndex = -1;
-          dom.cmdInput.value = '';
+          dom.cmdInput.value = historyDraft;
         }
       } else if (e.key === 'Tab') {
         e.preventDefault();
@@ -99,6 +103,7 @@
       } else if (e.key === 'Escape') {
         hideAutocomplete();
         if (root.commands.cancelConfirm && root.commands.cancelConfirm()) {
+          historyDraft = '';
           dom.cmdInput.value = '';
         }
       }
@@ -125,8 +130,9 @@
       if (root.games && root.games.runtime && root.games.runtime.state !== 'idle') return;
       const noteEditor = document.getElementById('noteEditor');
       const todoInput = document.getElementById('todoInput');
+      const groupInput = document.getElementById('groupInput');
       const noteSearch = document.getElementById('noteSearch');
-      if (e.target === noteEditor || e.target === todoInput || e.target === noteSearch) return;
+      if (e.target === noteEditor || e.target === todoInput || e.target === groupInput || e.target === noteSearch) return;
       if (!e.ctrlKey && !e.altKey && !e.metaKey && e.key.length === 1) dom.cmdInput.focus();
     });
 
@@ -157,13 +163,14 @@
       if (root.rain && root.rain.settings && root.rain.settings().enabled) {
         root.rain.setEnabled(false);
       }
-      root.commands.ensureSnow(true).then(snow => snow.setEnabled(true, { silentIntro: false })).catch(() => {});
+      root.commands.ensureSnow(true).then(snow => snow.setEnabled(true)).catch(() => {});
     }
 
     const config = root.config.get();
     let alreadyBooted = false;
     try { alreadyBooted = sessionStorage.getItem('tabosBooted') === '1'; } catch {}
-    if (config.startupAnim !== false && !alreadyBooted) {
+    const reduced = root.utils.prefersReducedMotion && root.utils.prefersReducedMotion();
+    if (config.startupAnim !== false && !alreadyBooted && !reduced) {
       try { sessionStorage.setItem('tabosBooted', '1'); } catch {}
       runStartupAnimation();
     } else {
@@ -190,12 +197,7 @@
       output.innerHTML = '';
       if (termWindow) termWindow.classList.remove('startup-flicker');
       root.core.appendOutput(`welcome, ${root.utils.escapeHtml(root.config.get().user)}.`, 'success');
-      // Typing effect for prompt
-      if (promptEl) {
-        promptEl.style.visibility = 'visible';
-        promptEl.classList.add('prompt-typing');
-        setTimeout(() => promptEl.classList.remove('prompt-typing'), 800);
-      }
+      if (promptEl) promptEl.style.visibility = 'visible';
     }
 
     // Skip on first keypress

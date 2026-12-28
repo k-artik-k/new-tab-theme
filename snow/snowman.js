@@ -2,10 +2,54 @@
   const root = window.TabOS = window.TabOS || {};
   const pal = root.snowConfig.palette;
 
+  function traceOrganicBall(ctx, b) {
+    const profile = b.shape;
+    if (!profile || profile.length < 6) {
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+      ctx.closePath();
+      return;
+    }
+    const n = profile.length;
+    const step = (Math.PI * 2) / n;
+    const rot = b.spin || 0;
+    const sx = (b.squashX || 1) * (b.aspectX || 1);
+    const sy = (b.squashY || 1) * (b.aspectY || 1);
+
+    ctx.beginPath();
+    let prevX = 0;
+    let prevY = 0;
+    let firstX = 0;
+    let firstY = 0;
+    for (let i = 0; i <= n; i++) {
+      const idx = i % n;
+      const a = idx * step + rot;
+      const rad = b.r * profile[idx];
+      const px = b.x + Math.cos(a) * rad * sx;
+      const py = b.y + Math.sin(a) * rad * sy;
+      if (i === 0) {
+        firstX = px;
+        firstY = py;
+        prevX = px;
+        prevY = py;
+      } else {
+        const mx = (prevX + px) * 0.5;
+        const my = (prevY + py) * 0.5;
+        if (i === 1) ctx.moveTo(mx, my);
+        else ctx.quadraticCurveTo(prevX, prevY, mx, my);
+        prevX = px;
+        prevY = py;
+      }
+    }
+    const endX = (prevX + firstX) * 0.5;
+    const endY = (prevY + firstY) * 0.5;
+    ctx.quadraticCurveTo(firstX, firstY, endX, endY);
+    ctx.closePath();
+  }
+
   function drawBall(ctx, b) {
     ctx.save();
-    ctx.beginPath();
-    ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+    traceOrganicBall(ctx, b);
     ctx.fillStyle = pal.snow;
     ctx.fill();
     ctx.restore();
@@ -121,12 +165,11 @@
         const p = findById(b.stackParent);
         if (p) {
           ctx.save();
-          ctx.beginPath();
-          ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+          traceOrganicBall(ctx, p);
           ctx.clip();
           ctx.fillStyle = 'rgba(0,0,0,0.06)';
-          ctx.beginPath();
-          ctx.arc(b.x, b.y + 1.5, b.r * 1.02, 0, Math.PI * 2);
+          const shadowBall = { x: b.x, y: b.y + 1.5, r: b.r * 1.02, shape: b.shape, aspectX: b.aspectX, aspectY: b.aspectY, spin: b.spin, squashX: b.squashX, squashY: b.squashY };
+          traceOrganicBall(ctx, shadowBall);
           ctx.fill();
           ctx.restore();
         }

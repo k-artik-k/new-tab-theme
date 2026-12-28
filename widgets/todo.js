@@ -3,11 +3,14 @@
   const storage = root.storage;
   const { escapeHtml, parseDateValue } = root.utils;
   const { appendOutput } = root.core;
-  const { normalizeTodo, parseTodoInput, nextRecurringDue, dueClass, formatLine } = root.todoParser;
+  const { PRESET_CATEGORIES, cleanCategory, normalizeTodo, parseTodoInput, nextRecurringDue, dueClass, formatLine } = root.todoParser;
 
   const els = {
     list: document.getElementById('todoList'),
     completedList: document.getElementById('completedList'),
+    filters: document.getElementById('todoFilters'),
+    groupInputRow: document.getElementById('groupInputRow'),
+    groupInput: document.getElementById('groupInput'),
     input: document.getElementById('todoInput'),
     inputRow: document.getElementById('todoInputRow'),
     add: document.getElementById('addTodoBtn'),
@@ -16,29 +19,178 @@
     completedCount: document.getElementById('completedCount'),
   };
 
+  function loadGroups() {
+    const raw = storage.getJson(storage.keys.todoGroups, null);
+    if (!Array.isArray(raw)) return PRESET_CATEGORIES.slice();
+    const cleaned = [...new Set(raw.map(cleanCategory).filter(g => g && g !== 'all'))];
+    return cleaned;
+  }
+
   let todos = storage.getJson(storage.keys.todos, []).map(normalizeTodo);
-  let filter = 'all';
+  let groups = loadGroups();
+  const savedFilter = storage.getRaw(storage.keys.todoFilter) || 'all';
+  let filter = savedFilter === 'all' || groups.includes(savedFilter) ? savedFilter : 'all';
+
+  function setFilter(next) {
+    filter = next === 'all' || groups.includes(next) ? next : 'all';
+    storage.setRaw(storage.keys.todoFilter, filter);
+    updateTodoPlaceholder();
+  }
+
+  function updateTodoPlaceholder() {
+    if (!els.input) return;
+    els.input.placeholder = filter === 'all' ? '+ task #group @tmr' : `+ #${filter} @tmr`;
+  }
+
+  function saveGroups() {
+    storage.setJson(storage.keys.todoGroups, groups);
+  }
+
+  function addGroup(rawName) {
+    const g = cleanCategory(rawName);
+    if (!g || g === 'all') return null;
+    if (!groups.includes(g)) {
+      groups.push(g);
+      saveGroups();
+    }
+    return g;
+  }
+
+  function removeGroup(rawName) {
+    const g = cleanCategory(rawName);
+    if (!g || !groups.includes(g)) return false;
+    groups = groups.filter(x => x !== g);
+    let touched = false;
+    todos.forEach(t => { if (t.category === g) { t.category = ''; touched = true; } });
+    if (filter === g) setFilter('all');
+    saveGroups();
+    if (touched) saveTodos();
+    renderFilters();
+    render();
+    return true;
+  }
+
+  function renderFilters() {
+    if (!els.filters) return;
+    els.filters.innerHTML = '';
+
+    const allBtn = document.createElement('button');
+    allBtn.type = 'button';
+    allBtn.className = `todo-filter${filter === 'all' ? ' active' : ''}`;
+    allBtn.textContent = 'all';
+    allBtn.addEventListener('click', () => {
+      setFilter('all');
+      renderFilters();
+      render();
+    });
+    els.filters.appendChild(allBtn);
+
+    groups.forEach(g => {
+      const isActive = filter === g;
+      const wrap = document.createElement('span');
+      wrap.className = `todo-filter-wrap${isActive ? ' active' : ''}`;
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `todo-filter${isActive ? ' active' : ''}`;
+      btn.textContent = g;
+      btn.addEventListener('click', () => {
+        setFilter(g);
+        renderFilters();
+        render();
+      });
+
+      wrap.appendChild(btn);
+      if (isActive) {
+        const del = document.createElement('button');
+        del.type = 'button';
+        del.className = 'todo-filter-del';
+        del.title = `Remove ${g}`;
+        del.textContent = '×';
+        del.addEventListener('click', e => {
+          e.stopPropagation();
+          removeGroup(g);
+        });
+        wrap.appendChild(del);
+      }
+      els.filters.appendChild(wrap);
+    });
+
+    const addBtn = document.createElement('button');
+    addBtn.type = 'button';
+    addBtn.className = 'todo-filter todo-group-add';
+    addBtn.title = 'New group';
+    addBtn.textContent = '+';
+    addBtn.addEventListener('click', () => {
+      if (!els.groupInputRow) return;
+      const open = els.groupInputRow.style.display === 'none';
+      els.groupInputRow.style.display = open ? 'block' : 'none';
+      if (open && els.groupInput) els.groupInput.focus();
+    });
+    els.filters.appendChild(addBtn);
+  }
   let completedExpanded = false;
-  let lastDeletedTodo = null;
+  const UNDO_MAX = 10;
+  const undoStack = [];
   let todoVersion = 0;
+
+  function pushUndo(entry) {
+    undoStack.push(entry);
+    if (undoStack.length > UNDO_MAX) undoStack.shift();
+  }
+
+  function pinnedTask() {
+    return todos.find(t => t.pinned && !t.done) || null;
+  }
+
+  let calHighlightTimer = null;
+  function highlightByDate(dateStr) {
+    const panel = document.getElementById('todoPanel');
+    if (panel && panel.classList.contains('widget-hidden')) return false;
+    const matches = todos.filter(t => !t.done && t.due === dateStr);
+    if (!matches.length) return false;
+    if (filter !== 'all' && !matches.some(t => t.category === filter)) {
+      setFilter('all');
+      renderFilters();
+    }
+    render();
+    const elsFound = [];
+    if (els.list && els.list.querySelectorAll) {
+      els.list.querySelectorAll('.todo-item').forEach(node => {
+        if (node.dataset && node.dataset.due === dateStr) {
+          node.classList.add('cal-highlight');
+          elsFound.push(node);
+        }
+      });
+    }
+    if (elsFound[0] && elsFound[0].scrollIntoView) elsFound[0].scrollIntoView({ block: 'nearest' });
+    clearTimeout(calHighlightTimer);
+    calHighlightTimer = setTimeout(() => {
+      elsFound.forEach(node => node.classList.remove('cal-highlight'));
+    }, 2200);
+    return true;
+  }
 
   let calTimer = null;
   function saveTodos() {
     storage.setJson(storage.keys.todos, todos);
     todoVersion++;
     if (root.core && root.core.updateStatus) root.core.updateStatus();
+    if (root.config && root.config.apply) root.config.apply();
     clearTimeout(calTimer);
     calTimer = setTimeout(() => {
       if (root.core && root.core.renderCalendar) root.core.renderCalendar();
     }, 300);
   }
 
-  function add(raw) {
-    const parsed = parseTodoInput(raw);
+  function add(raw, fallbackCategory = '') {
+    const parsed = parseTodoInput(raw, fallbackCategory);
     if (!parsed.text) return null;
+    if (parsed.category) addGroup(parsed.category);
     const todo = normalizeTodo(parsed);
     todos.push(todo);
     saveTodos();
+    renderFilters();
     render();
     return todo;
   }
@@ -56,6 +208,7 @@
       todo.done = false;
     } else {
       todo.done = !todo.done;
+      if (todo.done) todo.pinned = false;
     }
     saveTodos();
     render();
@@ -88,17 +241,15 @@
 
   function createItem(todo, index, num) {
     const div = document.createElement('div');
-    div.className = `todo-item${todo.done ? ' done' : ''}`;
+    div.className = `todo-item${todo.done ? ' done' : ''}${todo.pinned && !todo.done ? ' pinned' : ''}`;
     div.draggable = true;
     div.dataset.index = index;
+    div.dataset.id = todo.id;
+    div.dataset.due = todo.due || '';
 
     const check = document.createElement('div');
     check.className = 'todo-check';
     check.textContent = todo.done ? 'x' : '';
-
-    const priority = document.createElement('span');
-    priority.className = todo.priority === 'high' ? 'todo-priority' : 'todo-priority low';
-    priority.textContent = todo.priority === 'high' ? '!' : '-';
 
     const text = document.createElement('span');
     text.className = 'todo-text';
@@ -118,10 +269,12 @@
       parent.appendChild(s);
     }
     addDetail(details, `#${num}`);
+    if (todo.pinned && !todo.done) addDetail(details, 'focus', 'todo-pin');
+    if (todo.category) addDetail(details, todo.category, 'todo-cat');
     if (todo.due) addDetail(details, `due ${todo.due}`, `todo-due ${dueClass(todo.due)}`);
     if (todo.recur !== 'none') addDetail(details, `recur ${todo.recur}`);
 
-    div.append(check, priority, text, del, details);
+    div.append(check, text, del, details);
 
     const triggerToggle = () => {
       const targetId = todo.id;
@@ -141,7 +294,7 @@
     del.addEventListener('click', e => {
       e.stopPropagation();
       const [removed] = todos.splice(index, 1);
-      if (removed) lastDeletedTodo = { todo: removed, index, at: Date.now() };
+      if (removed) pushUndo({ type: 'delete', items: [{ todo: removed, index }], at: Date.now() });
       saveTodos();
       render();
     });
@@ -166,7 +319,7 @@
     els.completedList.innerHTML = '';
 
     const { active, completed } = orderedEntries();
-    const filtered = filter === 'all' ? active : active.filter(({ todo }) => todo.priority === filter);
+    const filtered = filter === 'all' ? active : active.filter(({ todo }) => todo.category === filter);
     filtered.forEach(({ todo, index, num }) => els.list.appendChild(createItem(todo, index, num)));
     if (!filtered.length && !active.length) els.list.innerHTML = '<div class="empty-hint">empty</div>';
     else if (!filtered.length) els.list.innerHTML = '<div class="empty-hint">none</div>';
@@ -206,8 +359,8 @@
       const mode = sub === 'all' ? 'all' : (words[2] || 'active');
       let list = orderedEntries().merged;
       if (mode === 'active') list = list.filter(({ todo }) => !todo.done);
-      if (mode === 'done') list = list.filter(({ todo }) => todo.done);
-      if (mode === 'high' || mode === 'low') list = list.filter(({ todo }) => todo.priority === mode);
+      else if (mode === 'done') list = list.filter(({ todo }) => todo.done);
+      else if (mode !== 'all') list = list.filter(({ todo }) => !todo.done && todo.category === cleanCategory(mode));
       if (!list.length) return appendOutput('empty', 'info');
       appendOutput(`<pre>${escapeHtml(list.map(({ todo, num }) => formatLine(todo, num)).join('\n'))}</pre>`, 'info');
       return;
@@ -225,15 +378,17 @@
     if (sub === 'add' || sub === 'a' || sub === 'new' || sub === '+') {
       const text = rawParts.slice(2).join(' ').trim();
       const todo = add(text);
-      if (!todo) appendOutput('example: t buy milk ! @tmr (flags: ! @today @fri weekly)', 'error');
-      else appendOutput(`added #${displayNumOf(todos.length - 1)}: ${escapeHtml(todo.text)}${todo.priority === 'high' ? ' [!]' : ''}${todo.due ? ` @${todo.due}` : ''}`, 'success');
+      if (!todo) appendOutput('example: t buy milk #errands @tmr', 'error');
+      else appendOutput(`added #${displayNumOf(todos.length - 1)}: ${escapeHtml(todo.text)}${todo.category ? ` [${escapeHtml(todo.category)}]` : ''}${todo.due ? ` @${todo.due}` : ''}`, 'success');
       return;
     }
     if (sub === 'done' || sub === 'd' || sub === 'check' || sub === 'ok' || sub === 'finish' || sub === 'complete' || sub === 'toggle' || sub === 'x') {
       const { todo, index, num } = byId(words[2]);
       if (!todo) return appendOutput('usage: done 1  (or t done &lt;id&gt;)', 'error');
       toggle(index);
-      appendOutput(`${todo.done ? 'done' : 'updated'}: #${num} ${escapeHtml(todo.text)}`, 'success');
+      const left = todos.filter(t => !t.done).length;
+      const tail = todo.done ? (left === 0 ? ' · all clear' : ` · ${left} left`) : '';
+      appendOutput(`${todo.done ? 'done' : 'updated'}: #${num} ${escapeHtml(todo.text)}${tail}`, 'success');
       return;
     }
     if (sub === 'undo' || sub === 'reopen' || sub === 'open') {
@@ -249,7 +404,7 @@
       const { todo, index, num } = byId(words[2]);
       if (!todo) return appendOutput('t del &lt;id&gt;', 'error');
       const [removed] = todos.splice(index, 1);
-      if (removed) lastDeletedTodo = { todo: removed, index, at: Date.now() };
+      if (removed) pushUndo({ type: 'delete', items: [{ todo: removed, index }], at: Date.now() });
       saveTodos();
       render();
       appendOutput(`deleted: #${num} ${escapeHtml(removed.text)}`, 'success');
@@ -274,6 +429,90 @@
       appendOutput(`due updated: #${num}${next ? ` -> ${next}` : ' (cleared)'}`, 'success');
       return;
     }
+    if (sub === 'group' || sub === 'groups' || sub === 'g') {
+      const action = (words[2] || 'ls').toLowerCase();
+      if (action === 'ls' || action === 'list') {
+        if (!groups.length) return appendOutput('empty', 'info');
+        appendOutput(escapeHtml(groups.join(', ')), 'info');
+        return;
+      }
+      if (action === 'add' || action === 'new' || action === '+') {
+        const g = addGroup(words[3]);
+        if (!g) return appendOutput('usage: t group add &lt;name&gt;', 'error');
+        renderFilters();
+        appendOutput(`group: ${escapeHtml(g)}`, 'success');
+        return;
+      }
+      if (action === 'del' || action === 'rm' || action === 'remove' || action === '-') {
+        const ok = removeGroup(words[3]);
+        if (!ok) return appendOutput('group not found.', 'error');
+        appendOutput(`removed group: ${escapeHtml(cleanCategory(words[3]))}`, 'success');
+        return;
+      }
+      if (action === 'reset') {
+        groups = PRESET_CATEGORIES.slice();
+        saveGroups();
+        renderFilters();
+        appendOutput('groups reset.', 'success');
+        return;
+      }
+      // Shorthand: "t group fitness" adds the group directly
+      const g = addGroup(words[2]);
+      if (!g) return appendOutput('usage: t group [ls|add|del|reset] &lt;name&gt;', 'error');
+      renderFilters();
+      appendOutput(`group: ${escapeHtml(g)}`, 'success');
+      return;
+    }
+    if (sub === 'pin' || sub === 'focus' || sub === 'unpin') {
+      if (sub === 'unpin' || words[2] === 'clear' || words[2] === 'off' || words[2] === 'none') {
+        todos.forEach(t => { t.pinned = false; });
+        saveTodos();
+        render();
+        return appendOutput('focus cleared.', 'info');
+      }
+      if (!words[2]) {
+        const cur = pinnedTask();
+        return appendOutput(cur ? `focus: ${escapeHtml(cur.text)}` : 'no focus task · t pin &lt;id&gt;', 'info');
+      }
+      const { todo, num } = byId(words[2]);
+      if (!todo || todo.done) return appendOutput('usage: t pin &lt;active id&gt;', 'error');
+      const nextPin = !todo.pinned;
+      todos.forEach(t => { t.pinned = false; });
+      todo.pinned = nextPin;
+      saveTodos();
+      render();
+      return appendOutput(nextPin ? `focus #${num}: ${escapeHtml(todo.text)}` : 'focus cleared.', 'success');
+    }
+    if (sub === 'edit' || sub === 'rename') {
+      const { todo, num } = byId(words[2]);
+      if (!todo) return appendOutput('usage: t edit &lt;id&gt; &lt;new text&gt;', 'error');
+      const nextRaw = original.trim().replace(/^\/?\S+\s+\S+\s+\S+\s*/, '').trim();
+      if (!nextRaw) return appendOutput('usage: t edit &lt;id&gt; &lt;new text&gt;', 'error');
+      const parsed = parseTodoInput(nextRaw, '');
+      if (!parsed.text) return appendOutput('usage: t edit &lt;id&gt; &lt;new text&gt;', 'error');
+      todo.text = parsed.text;
+      if (parsed.category) { addGroup(parsed.category); todo.category = parsed.category; }
+      if (parsed.due) todo.due = parsed.due;
+      if (parsed.recur !== 'none') todo.recur = parsed.recur;
+      saveTodos();
+      renderFilters();
+      render();
+      appendOutput(`edited #${num}: ${escapeHtml(todo.text)}`, 'success');
+      return;
+    }
+    if (sub === 'cat' || sub === 'category') {
+      const { todo, num } = byId(words[2]);
+      if (!todo) return appendOutput(`usage: t cat <id> <${groups.join('|') || 'name'}|clear>`, 'error');
+      const next = words[3] === 'clear' || words[3] === 'none' ? '' : cleanCategory(words[3]);
+      if (words[3] !== 'clear' && words[3] !== 'none' && !next) return appendOutput('usage: t cat <id> <name|clear>', 'error');
+      if (next) addGroup(next);
+      todo.category = next;
+      saveTodos();
+      renderFilters();
+      render();
+      appendOutput(`category: #${num} ${next ? `[${escapeHtml(next)}]` : '(cleared)'}`, 'success');
+      return;
+    }
     if (sub === 'recur') {
       const { todo, num } = byId(words[2]);
       const recur = words[3];
@@ -285,37 +524,52 @@
       return;
     }
     if (sub === 'clear-done' || sub === 'clear' || sub === 'clean' || sub === 'cdone') {
-      const before = todos.length;
+      const removedItems = [];
+      todos.forEach((t, idx) => { if (t.done) removedItems.push({ todo: t, index: idx }); });
+      if (!removedItems.length) return appendOutput('nothing to clear.', 'info');
+      pushUndo({ type: 'clear', items: removedItems, at: Date.now() });
       todos = todos.filter(t => !t.done);
       saveTodos();
       render();
-      appendOutput(`cleared ${before - todos.length} completed task(s).`, 'success');
+      appendOutput(`cleared ${removedItems.length} completed task(s).`, 'success');
       return;
     }
 
-    // Omitted verb: treat "t buy milk ! @tmr" directly as adding a task
+    // Omitted verb: treat "t buy milk #errands @tmr" directly as adding a task
     const added = add(bodyAfterCmd);
     if (added) {
-      appendOutput(`added #${displayNumOf(todos.length - 1)}: ${escapeHtml(added.text)}${added.priority === 'high' ? ' [!]' : ''}${added.due ? ` @${added.due}` : ''}`, 'success');
+      appendOutput(`added #${displayNumOf(todos.length - 1)}: ${escapeHtml(added.text)}${added.category ? ` [${escapeHtml(added.category)}]` : ''}${added.due ? ` @${added.due}` : ''}`, 'success');
     } else {
-      appendOutput('try: t buy milk ! @tmr | t | done 1 | t del 1', 'error');
+      appendOutput('try: t buy milk #errands @tmr | t | done 1 | t del 1', 'error');
     }
   }
 
   function init() {
     const raw = storage.getJson(storage.keys.todos, []);
     if (JSON.stringify(todos) !== JSON.stringify(raw)) saveTodos();
+    renderFilters();
+    updateTodoPlaceholder();
     render();
     if (root.core && root.core.updateStatus) root.core.updateStatus();
+    if (root.config && root.config.apply) root.config.apply();
 
-    document.querySelectorAll('.todo-filter').forEach(btn => {
-      btn.addEventListener('click', () => {
-        document.querySelectorAll('.todo-filter').forEach(b => b.classList.remove('active'));
-        btn.classList.add('active');
-        filter = btn.dataset.filter;
-        render();
+    if (els.groupInput) {
+      els.groupInput.addEventListener('keydown', e => {
+        if (e.key === 'Enter') {
+          const g = addGroup(els.groupInput.value);
+          if (g) {
+            setFilter(g);
+            els.groupInput.value = '';
+            els.groupInputRow.style.display = 'none';
+            renderFilters();
+            render();
+          }
+        } else if (e.key === 'Escape') {
+          els.groupInputRow.style.display = 'none';
+          root.core.dom.cmdInput.focus();
+        }
       });
-    });
+    }
     els.completedToggle.addEventListener('click', () => {
       completedExpanded = !completedExpanded;
       render();
@@ -326,7 +580,8 @@
     });
     els.input.addEventListener('keydown', e => {
       if (e.key === 'Enter') {
-        const todo = add(els.input.value);
+        const fallback = filter === 'all' ? '' : filter;
+        const todo = add(els.input.value, fallback);
         if (todo) els.input.value = '';
       } else if (e.key === 'Escape') {
         els.inputRow.style.display = 'none';
@@ -336,13 +591,16 @@
   }
 
   function restoreLastDeleted() {
-    if (!lastDeletedTodo) return null;
-    const { todo, index } = lastDeletedTodo;
-    lastDeletedTodo = null;
-    todos.splice(Math.min(index, todos.length), 0, todo);
+    if (!undoStack.length) return null;
+    const entry = undoStack.pop();
+    const sorted = entry.items.slice().sort((a, b) => a.index - b.index);
+    sorted.forEach(({ todo, index }) => {
+      todos.splice(Math.min(index, todos.length), 0, todo);
+    });
     saveTodos();
     render();
-    return todo;
+    if (sorted.length === 1) return sorted[0].todo;
+    return { text: `${sorted.length} tasks`, count: sorted.length };
   }
 
   root.todo = {
@@ -350,9 +608,12 @@
     handle,
     add,
     undoDelete: restoreLastDeleted,
-    lastDeletedAt: () => (lastDeletedTodo ? lastDeletedTodo.at : 0),
+    lastDeletedAt: () => (undoStack.length ? undoStack[undoStack.length - 1].at : 0),
     stats: () => ({ active: todos.filter(t => !t.done).length, total: todos.length }),
+    groups: () => groups.slice(),
     all: () => todos.slice(),
+    pinnedTask,
+    highlightByDate,
     version: () => todoVersion,
   };
 })();

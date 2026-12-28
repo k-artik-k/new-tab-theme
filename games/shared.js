@@ -32,6 +32,7 @@
     blue: '#59c2ff',
     red: '#f07178',
     yellow: '#e6b450',
+    magenta: '#d2a6ff',
     cyan: '#95e6cb',
     dim: '#565b66',
     dark: '#1e2630',

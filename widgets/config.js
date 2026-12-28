@@ -23,6 +23,7 @@
 
   function normalizeConfig() {
     if (!HEX_COLOR_RE.test(config.accent)) config.accent = storage.defaults.config.accent;
+    if (config.searchEngine !== 'google' && config.searchEngine !== 'brave') config.searchEngine = 'google';
   }
 
   function save() {
@@ -47,7 +48,19 @@
     const titleEl = document.getElementById('terminalTitle');
     if (promptUser) promptUser.textContent = config.user;
     if (promptHost) promptHost.textContent = config.host;
-    if (titleEl) titleEl.textContent = `${config.user}@${config.host}`;
+    if (titleEl) {
+      const focus = root.todo && root.todo.pinnedTask ? root.todo.pinnedTask() : null;
+      if (focus) {
+        const short = focus.text.length > 32 ? `${focus.text.slice(0, 31)}…` : focus.text;
+        titleEl.textContent = `${config.user}@${config.host} · ${short}`;
+        titleEl.title = focus.text;
+        titleEl.classList.add('has-focus');
+      } else {
+        titleEl.textContent = `${config.user}@${config.host}`;
+        titleEl.title = '';
+        titleEl.classList.remove('has-focus');
+      }
+    }
     if (root.layout && root.layout.applyVisibility) root.layout.applyVisibility();
   }
 
@@ -57,6 +70,7 @@
     appendOutput(`host: ${escapeHtml(config.host)}`, 'info');
     appendOutput(`distro: ${escapeHtml(config.distro)}`, 'info');
     appendOutput(`accent: ${escapeHtml(config.accent)}`, 'info');
+    appendOutput(`search: ${escapeHtml(config.searchEngine || 'google')}`, 'info');
     appendOutput(`startup: ${config.startupAnim !== false ? 'on' : 'off'}`, 'info');
     appendOutput(`tasks: ${taskStats.active}/${taskStats.total}`, 'info');
   }
@@ -88,6 +102,15 @@
       }
       if (setAccent(value)) return appendOutput(`accent: ${escapeHtml(config.accent)}`, 'success');
       return appendOutput(`unknown accent: ${escapeHtml(value)}`, 'error');
+    }
+    if (sub === 'search') {
+      const val = (words[2] || '').toLowerCase();
+      if (val === 'google' || val === 'brave') {
+        config.searchEngine = val;
+        save();
+        return appendOutput(`search: ${val}`, 'success');
+      }
+      return appendOutput(`search: ${escapeHtml(config.searchEngine || 'google')} (google|brave)`, 'info');
     }
     if (sub === 'startup') {
       const val = words[2];

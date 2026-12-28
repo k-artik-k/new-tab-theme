@@ -159,7 +159,15 @@
     if (!data || typeof data !== 'object') return false;
     if (Array.isArray(data.notes)) storage.setJson(storage.keys.notes, data.notes);
     if (Array.isArray(data.todos)) storage.setJson(storage.keys.todos, data.todos);
+    if (Array.isArray(data.todoGroups)) storage.setJson(storage.keys.todoGroups, data.todoGroups);
     if (Array.isArray(data.countdowns)) storage.setJson(storage.keys.countdowns, data.countdowns);
+    if (Array.isArray(data.history)) storage.setJson(storage.keys.history, data.history.slice(0, 80));
+    if (data.blurState && typeof data.blurState === 'object' && !Array.isArray(data.blurState)) storage.setJson(storage.keys.blurState, data.blurState);
+    if (data.widgetVisibility && typeof data.widgetVisibility === 'object' && !Array.isArray(data.widgetVisibility)) storage.setJson(storage.keys.widgetVisibility, data.widgetVisibility);
+    if (typeof data.factMode === 'string') storage.setRaw(storage.keys.factMode, data.factMode);
+    if (typeof data.noteDraft === 'string') storage.setRaw(storage.keys.noteDraft, data.noteDraft);
+    if (Array.isArray(data.chickenLeaderboard)) storage.setJson(storage.keys.leaderboard, data.chickenLeaderboard.slice(0, 10));
+    if (data.snowSnapshot && typeof data.snowSnapshot === 'object') storage.setJson(storage.keys.snowSnapshot, data.snowSnapshot);
     if (data.shortcuts && typeof data.shortcuts === 'object') storage.setJson(storage.keys.userShortcuts, data.shortcuts);
     if (Array.isArray(data.disabledShortcuts)) storage.setJson(storage.keys.disabledShortcuts, data.disabledShortcuts);
     if (data.config && typeof data.config === 'object') storage.saveConfig({ ...storage.defaults.config, ...data.config });
@@ -172,7 +180,15 @@
     const data = {
       notes: root.notes ? root.notes.all() : [],
       todos: root.todo ? root.todo.all() : [],
+      todoGroups: root.todo && root.todo.groups ? root.todo.groups() : storage.getJson(storage.keys.todoGroups, []),
       countdowns: root.countdown ? root.countdown.all() : [],
+      history: storage.getJson(storage.keys.history, []),
+      blurState: storage.getJson(storage.keys.blurState, {}),
+      widgetVisibility: storage.getJson(storage.keys.widgetVisibility, {}),
+      factMode: storage.getRaw(storage.keys.factMode) || 'mixed',
+      noteDraft: storage.getRaw(storage.keys.noteDraft) || '',
+      chickenLeaderboard: storage.getJson(storage.keys.leaderboard, []),
+      snowSnapshot: storage.getJson(storage.keys.snowSnapshot, null),
       shortcuts: root.shortcuts ? root.shortcuts.user() : {},
       disabledShortcuts: root.shortcuts ? root.shortcuts.disabled() : [],
       config: root.config ? root.config.get() : {},

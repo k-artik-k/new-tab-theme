@@ -32,10 +32,13 @@
 
       this.pointer = { x: -999, y: -999, vx: 0, vy: 0, inside: false, down: false, samples: [] };
       this.pendingGather = null;
+      this.pendingSnowmanClick = null;
       this.hoverEnterTs = 0;       // cursor dwell timer on snow (1s gap before hover clears)
       this.hoverSuppressUntil = 0; // brief grace window after releasing a snowball
       this.hoveredBall = null;
       this.roofObserver = null;
+      this.melting = false;
+      this.lastPersistTs = 0;
       this.bound = false;
     }
 
@@ -61,8 +64,18 @@
       this.settings.weather = this.weather.preset;
       this.settings.windOffset = Math.round(this.weather.windOffset * 100) / 100;
       this.settings.sound = this.audio.enabled;
+      this.settings.persist = !!this.settings.persist;
       this.settings.enabled = this.enabled;
       storage.saveSnow(this.settings);
+    }
+
+    saveSnapshot() {
+      if (!this.settings.persist || !this.enabled) return;
+      if (!this.terrain.hasAnySnow()) {
+        try { localStorage.removeItem(storage.keys.snowSnapshot); } catch {}
+        return;
+      }
+      storage.setJson(storage.keys.snowSnapshot, this.terrain.serialize());
     }
 
     resize(preserve = true) {
@@ -87,10 +100,10 @@
         if (b.stackParent) continue;
         b.x = Math.max(b.r, Math.min(this.width - b.r, b.x));
         if (b.surface === 'roof' && this.terrain.roofRect) {
-          const ry = this.terrain.getSurfaceY('roof', b.x);
-          if (ry !== null) b.y = ry - b.r * 0.86;
+          const ry = this.physics.roofRestY(b.x, b);
+          if (ry !== null) b.y = ry;
         } else if (this.terrain.hasGroundSnow()) {
-          b.y = Math.min(this.terrain.getSurfaceY('ground', b.x) - b.r * 0.86, b.y);
+          b.y = Math.min(this.terrain.getSurfaceY('ground', b.x) - b.r * 0.94, b.y);
         }
       }
       this.markActive();
@@ -173,8 +186,10 @@
       this.onResize = () => { if (this.enabled) this.resize(true); };
       this.onVisibility = () => {
         this.paused = document.hidden;
-        if (this.paused) this.stopLoop();
-        else if (this.enabled) this.startLoop();
+        if (this.paused) {
+          this.saveSnapshot();
+          this.stopLoop();
+        } else if (this.enabled) this.startLoop();
         this.audio.updateWind(this.weather.getNormalizedWindStrength(), this.enabled);
       };
 
@@ -188,6 +203,19 @@
 
         if (this.physics.grabbed) {
           this.physics.moveGrabbed(e.clientX, e.clientY);
+          return;
+        }
+
+        // Distinguish clicking a snowman (collapse into snow) from dragging one of its balls
+        if (this.pendingSnowmanClick && this.pointer.down) {
+          const dist = Math.hypot(e.clientX - this.pendingSnowmanClick.x, e.clientY - this.pendingSnowmanClick.y);
+          if (dist >= 6) {
+            const ps = this.pendingSnowmanClick;
+            this.pendingSnowmanClick = null;
+            this.physics.pickUp(ps.ball, e.clientX, e.clientY);
+            this.updateCursor(true);
+            return;
+          }
           return;
         }
 
@@ -249,7 +277,11 @@
         const onRoofSnow = this.isOnRoofSnow(e.clientX, e.clientY, e.target);
         const hit = this.physics.hitTest(e.clientX, e.clientY, 7);
         if (hit && (!this.isBlockedTarget(e.target) || onRoofSnow || (this.terrain.roofRect && hit.y <= this.terrain.roofRect.top + 8))) {
-          this.physics.pickUp(hit, e.clientX, e.clientY);
+          if (hit.role) {
+            this.pendingSnowmanClick = { ball: hit, x: e.clientX, y: e.clientY };
+          } else {
+            this.physics.pickUp(hit, e.clientX, e.clientY);
+          }
           this.pointer.down = true;
           this.updateCursor(true);
           this.markActive();
@@ -275,6 +307,14 @@
         this.pendingGather = null;
         this.hoverEnterTs = 0;
         this.hoverSuppressUntil = performance.now() + 900;
+        if (this.pendingSnowmanClick) {
+          const ps = this.pendingSnowmanClick;
+          this.pendingSnowmanClick = null;
+          this.physics.collapseSnowman(ps.ball);
+          this.updateCursor(false);
+          this.markActive();
+          return;
+        }
         if (this.physics.grabbed) {
           this.physics.releaseGrabbed(this.pointer.vx * 0.65, this.pointer.vy * 0.65);
           this.updateCursor(false);
@@ -286,6 +326,7 @@
         this.pointer.inside = false;
         this.hoveredBall = null;
         this.pendingGather = null;
+        this.pendingSnowmanClick = null;
         this.hoverEnterTs = 0;
         if (this.physics.grabbed) this.physics.releaseGrabbed(0, 0);
         this.updateCursor(false);
@@ -331,8 +372,9 @@
       if (!this.enabled || this.paused) return;
       this.raf = requestAnimationFrame(t => this.frame(t));
 
-      const isActive = this.physics.hasActiveMotion || this.pointer.down || (ts - this.lastActiveTs < root.snowConfig.perf.activeHoldMs);
-      const targetFps = isActive ? root.snowConfig.perf.activeFps : root.snowConfig.perf.ambientFps;
+      const reduced = root.utils.prefersReducedMotion && root.utils.prefersReducedMotion();
+      const isActive = this.physics.hasActiveMotion || this.pointer.down || this.melting || (ts - this.lastActiveTs < root.snowConfig.perf.activeHoldMs);
+      const targetFps = reduced ? 15 : (isActive ? root.snowConfig.perf.activeFps : root.snowConfig.perf.ambientFps);
       const elapsed = ts - this.lastFrame;
       if (elapsed < 1000 / targetFps) return;
 
@@ -347,15 +389,26 @@
       this.weather.update(dt);
       const density = this.weather.current.density;
 
-      // Always accumulate on terminal roof from scratch (0 -> filled over ~2.5 min at calm snowfall)
-      this.terrain.dustRoof(dt, density);
+      if (this.melting) {
+        const stillHasSnow = this.terrain.melt(dt, 28);
+        if (!stillHasSnow) this.melting = false;
+      } else {
+        // Always accumulate on terminal roof from scratch
+        this.terrain.dustRoof(dt, density);
+      }
       const roofFilled = this.terrain.isRoofFilled();
-      // Only add new snow to the bottom ground while the terminal roof is filled!
-      if (roofFilled) {
+      // Only add new snow to the bottom ground while the terminal roof is filled and not melting
+      if (roofFilled && !this.melting) {
         this.terrain.dustGround(dt, density);
       }
 
-      this.terrain.update(dt);
+      if (this.settings.persist && ts - this.lastPersistTs > 5000) {
+        this.lastPersistTs = ts;
+        this.saveSnapshot();
+      }
+
+      this.terrain.update(dt, this.weather.liveWind, this.particles, this.weather.getWindPx());
+      this.terrain.applyWindDrift(dt, this.weather.liveWind, this.weather.getWindPx(), this.particles);
       this.particles.update(dt, this.pointer, roofFilled);
       this.physics.update(dt, this.pointer, roofFilled);
       this.audio.updateWind(this.weather.getNormalizedWindStrength(), this.enabled);
@@ -363,9 +416,19 @@
       // Back canvas (behind terminal window): falling flakes + bottom snowbank (empty until roof fills)
       this.backCtx.clearRect(0, 0, this.width, this.height);
       this.particles.drawBack(this.backCtx);
-      if (this.terrain.hasGroundSnow()) this.terrain.drawGround(this.backCtx);
+      const hasGround = this.terrain.hasGroundSnow();
+      if (hasGround) {
+        this.terrain.drawGround(this.backCtx);
+        // Add subtle dark scrim behind transparent corner panels when unattended snow rises high
+        let gAvg = 0;
+        const gArr = this.terrain.ground;
+        for (let i = 0; i < gArr.length; i++) gAvg += gArr[i];
+        document.body.classList.toggle('snow-deep', (gAvg / Math.max(1, gArr.length)) > this.height * 0.14);
+      } else {
+        document.body.classList.remove('snow-deep');
+      }
 
-      // Front canvas (above terminal top border): roof accumulation + Easter-egg snowballs/snowman + puffs
+      // Front canvas (above terminal top border): roof accumulation + snowballs/snowman + puffs
       this.frontCtx.clearRect(0, 0, this.width, this.height);
       this.terrain.drawRoof(this.frontCtx);
       this.physics.draw(this.frontCtx);
@@ -381,12 +444,18 @@
         this.backCanvas.style.display = 'block';
         this.frontCanvas.style.display = 'block';
         this.physics.clear();
-        this.resize(false); // Always start fresh from 0px bare bezel
+        this.melting = false;
+        this.resize(false); // Always start fresh from 0px bare bezel unless persist is on
+        if (this.settings.persist) {
+          const snap = storage.getJson(storage.keys.snowSnapshot, null);
+          if (snap) this.terrain.restore(snap);
+        }
         this.markActive();
         if (!this.paused) this.startLoop();
       } else {
         this.stopLoop();
         document.body.style.cursor = '';
+        document.body.classList.remove('snow-deep');
         this.backCanvas.style.display = 'none';
         this.frontCanvas.style.display = 'none';
         this.backCtx.clearRect(0, 0, this.width, this.height);
@@ -420,10 +489,29 @@
       if (sub === 'off') { this.setEnabled(false); appendOutput('snow: off', 'info'); return; }
       if (sub === 'toggle') { this.setEnabled(!this.enabled); appendOutput(`snow: ${this.enabled ? 'on' : 'off'}`, this.enabled ? 'success' : 'info'); return; }
       if (sub === 'clear') { this.physics.clear(); this.markActive(); appendOutput('snowballs cleared.', 'info'); return; }
+      if (sub === 'melt') {
+        this.physics.clear();
+        this.melting = true;
+        this.markActive();
+        appendOutput('melting...', 'info');
+        return;
+      }
+      if (sub === 'persist') {
+        const v = (words[2] || '').toLowerCase();
+        const next = v === 'on' ? true : (v === 'off' ? false : !this.settings.persist);
+        this.settings.persist = next;
+        if (next) this.saveSnapshot();
+        else localStorage.removeItem(storage.keys.snowSnapshot);
+        this.save();
+        appendOutput(`snow persist: ${next ? 'on' : 'off'}`, next ? 'success' : 'info');
+        return;
+      }
       if (sub === 'reset') {
+        this.melting = false;
         this.physics.clear();
         this.terrain.reset();
         this.weather.setWindOffset(0);
+        try { localStorage.removeItem(storage.keys.snowSnapshot); } catch {}
         this.save();
         this.markActive();
         appendOutput('snow reset.', 'success');
@@ -449,6 +537,7 @@
         return;
       }
       if (this.weather.setPreset(sub)) {
+        this.melting = false;
         if (!this.enabled) this.setEnabled(true);
         this.save();
         this.markActive();

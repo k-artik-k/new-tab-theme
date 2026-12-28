@@ -203,12 +203,135 @@
     }
   }
 
+  function parseDurationOrTime(value) {
+    const v = String(value || '').trim().toLowerCase();
+    if (!v) return null;
+
+    // Combined or single durations: 30s, 5m, 10min, 2h, 1h30m, 2d12h, +15m
+    const durStr = v.replace(/^\+/, '');
+    if (/^(?:\d+(?:d|h|hr|hrs|m|min|mins|s|sec|secs))+$/.test(durStr)) {
+      let ms = 0;
+      const re = /(\d+)(d|hrs?|mins?|secs?|h|m|s)/g;
+      let m;
+      while ((m = re.exec(durStr))) {
+        const n = Number(m[1]);
+        const u = m[2];
+        if (u === 'd') ms += n * 86400000;
+        else if (u.startsWith('h')) ms += n * 3600000;
+        else if (u.startsWith('m')) ms += n * 60000;
+        else ms += n * 1000;
+      }
+      if (ms > 0) return { targetTs: Date.now() + ms, kind: 'timer' };
+    }
+
+    // Clock time: 18:30, 6:30pm, 9am
+    const tm = v.match(/^(\d{1,2})(?::(\d{2}))?\s*(am|pm)?$/);
+    if (tm && (tm[2] !== undefined || tm[3] !== undefined)) {
+      let hh = Number(tm[1]);
+      const mm = Number(tm[2] || 0);
+      const mer = tm[3];
+      if (mm > 59) return null;
+      if (mer) {
+        if (hh < 1 || hh > 12) return null;
+        if (mer === 'pm' && hh !== 12) hh += 12;
+        if (mer === 'am' && hh === 12) hh = 0;
+      } else if (hh > 23) {
+        return null;
+      }
+      const d = new Date();
+      d.setHours(hh, mm, 0, 0);
+      if (d.getTime() <= Date.now()) d.setDate(d.getDate() + 1);
+      return { targetTs: d.getTime(), kind: 'timer' };
+    }
+
+    // Fallback to date parser
+    const dateStr = parseDateValue(v);
+    if (dateStr) {
+      const d = parseLocalDate(dateStr);
+      if (d) return { targetTs: d.getTime(), date: dateStr, kind: 'date' };
+    }
+    return null;
+  }
+
+  const NON_QUERY_WORDS = new Set([
+    'hello', 'hi', 'hey', 'yo', 'sup', 'hiya', 'bye', 'goodbye', 'thanks', 'thank',
+    'ok', 'okay', 'yes', 'no', 'yep', 'nope', 'lol', 'lmao', 'bruh', 'hmm', 'hm',
+    'test', 'testing', 'ping', 'asdf', 'qwerty', 'abc', 'xyz', 'foo', 'bar', 'meh',
+    'ugh', 'wow', 'nice', 'cool', 'good', 'bad', 'gm', 'gn', 'brb', 'there',
+  ]);
+
+  const SHORT_TECH_TERMS = new Set([
+    'html', 'sql', 'http', 'https', 'php', 'xml', 'css', 'js', 'ts', 'py', 'rs', 'go', 'sh',
+    'db', 'os', 'ui', 'ux', 'ai', 'ml', 'vr', 'ar', '3d', 'npm', 'nvm', 'git', 'ssh', 'dns',
+    'aws', 'gcp', 'api', 'sdk', 'cli', 'pdf', 'svg', 'png', 'jpg', 'gif', 'mp3', 'mp4', 'rhythm',
+  ]);
+
+  function looksLikeWord(w) {
+    const raw = w.toLowerCase().replace(/[?!,;:()]+$/g, '').replace(/^[?!,;:()]+/g, '');
+    if (!raw) return false;
+    // Allow tech tokens like c++, c#, f#, node.js, and domain names like google.com
+    if (/^[a-z](?:\+\+|#)$/.test(raw)) return true;
+    if (/^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(raw) && /[a-z]{2,}$/.test(raw)) return true;
+    const clean = raw.replace(/[^a-z0-9]/g, '');
+    if (!clean) return false;
+    if (/^\d+$/.test(clean)) return true;
+    if (SHORT_TECH_TERMS.has(clean)) return true;
+    if (clean.length < 2) return false;
+    if (/(.)\1\1/.test(clean)) return false;
+    const letters = clean.replace(/[^a-z]/g, '');
+    if (!letters) return false;
+    // Reject rare keyboard-mash pairs & 4+ consonant runs
+    if (letters.length >= 4 && !/[aeiouy]/.test(letters)) return false;
+    const vowels = (letters.match(/[aeiouy]/g) || []).length;
+    const ratio = vowels / letters.length;
+    if (letters.length >= 5 && (ratio < 0.15 || ratio > 0.85)) return false;
+    if (/[bcdfghjklmnpqrstvwxz]{5,}/.test(letters)) return false;
+    if (/(?:dhb|rhg|hj|jk|kj|zx|xc|vq|jq|xj|q[^u])/.test(letters)) return false;
+    if (letters.length >= 4 && /[bcdfghjklmnpqrstvwxz]{3,}$/.test(letters) && !/(?:ght|gth|rch|tch|nch|nth|rth|lth|dth|ngs|sts|nds|nts|rds|rts|mps|mpt|nks|lks|lps|lms|cts|nct|pts|fts|sks|rms|rns|lds|rks|rld|rst|rsh|ths|thm)$/.test(letters)) {
+      return false;
+    }
+    if (/[aeiou][bcdfghjklmnpqrstvwxz]{4,}[aeiou]/.test(letters)) return false;
+    return true;
+  }
+
+  function looksLikeQuery(raw) {
+    const s = String(raw || '').trim();
+    if (!s || s.length < 3 || s.length > 240) return false;
+    if (/[,;]{2,}|[!?]{3,}|[|\\{}<>`~^]{2,}/.test(s)) return false;
+    if (/^[\/+\-*=^%().\d\s]+$/.test(s)) return false;
+    const words = s.split(/\s+/).filter(Boolean);
+    if (!words.length) return false;
+    if (words.length === 1) {
+      const w = words[0].toLowerCase().replace(/[?!.]+$/, '');
+      if (NON_QUERY_WORDS.has(w)) return false;
+      if (w.includes(',') || w.includes(';')) return false;
+      if (w.length < 3 && !/^[a-z](?:\+\+|#)$/.test(w)) return false;
+      return looksLikeWord(w);
+    }
+    if (words.every(w => NON_QUERY_WORDS.has(w.toLowerCase().replace(/[^a-z]/g, '')))) return false;
+    const meaningful = words.filter(w => w.replace(/[^a-z0-9]/gi, '').length >= 2 || /^[a-z](?:\+\+|#)$/i.test(w));
+    if (!meaningful.length) return false;
+    const validCount = meaningful.filter(looksLikeWord).length;
+    return validCount >= Math.ceil(meaningful.length * 0.7);
+  }
+
+  function prefersReducedMotion() {
+    try {
+      return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    } catch {
+      return false;
+    }
+  }
+
   root.utils = {
     clamp,
     escapeHtml,
     formatDate,
     parseDateValue,
     parseLocalDate,
+    parseDurationOrTime,
+    looksLikeQuery,
+    prefersReducedMotion,
     pick,
     tryMath,
     tryConvert,

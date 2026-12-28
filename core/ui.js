@@ -55,7 +55,7 @@
     const hh = String(h12).padStart(2, '0');
     const mm = String(m).padStart(2, '0');
     const ss = String(s).padStart(2, '0');
-    dom.clock.innerHTML = `${hh}:${mm}<span class="clock-sec">:${ss}</span><span class="clock-ampm">${ampm}</span>`;
+    dom.clock.innerHTML = `<span class="clock-hm">${hh}<span class="clock-colon">:</span>${mm}</span><span class="clock-sec">${ss}</span><span class="clock-ampm">${ampm}</span>`;
     const minKey = `${now.getFullYear()}-${now.getMonth()}-${now.getDate()}-${rawH}-${m}`;
     if (minKey !== lastMinuteKey) {
       lastMinuteKey = minKey;
@@ -71,17 +71,20 @@
   function timeProgress(now) {
     const startDay = new Date(now.getFullYear(), now.getMonth(), now.getDate());
     const nextDay = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
-    const dayPct = Math.floor(((now - startDay) / (nextDay - startDay)) * 100);
+    const dayExact = ((now - startDay) / (nextDay - startDay)) * 100;
+    const dayPct = Math.floor(dayExact);
     const startYear = new Date(now.getFullYear(), 0, 1);
     const nextYear = new Date(now.getFullYear() + 1, 0, 1);
     const yearPct = Math.floor(((now - startYear) / (nextYear - startYear)) * 100);
-    return { dayPct, yearPct };
+    return { dayPct, dayExact, yearPct };
   }
 
   function updateStatus() {
     if (!dom.statusText) return;
     const now = new Date();
-    const { dayPct, yearPct } = timeProgress(now);
+    const { dayPct, dayExact, yearPct } = timeProgress(now);
+    const dayBarFill = document.getElementById('dayBarFill');
+    if (dayBarFill) dayBarFill.style.width = `${Math.min(100, Math.max(0, dayExact)).toFixed(2)}%`;
     const todayStr = formatDate(now);
     const active = root.todo && root.todo.stats ? root.todo.stats().active : 0;
     const overdue = root.todo && root.todo.all ? root.todo.all().filter(t => {
@@ -119,10 +122,14 @@
     return cachedDueDates;
   }
 
+  let calOffset = 0;
+
   function renderCalendar() {
     const now = new Date();
-    const year = now.getFullYear();
-    const month = now.getMonth();
+    const viewDate = new Date(now.getFullYear(), now.getMonth() + calOffset, 1);
+    const year = viewDate.getFullYear();
+    const month = viewDate.getMonth();
+    const isCurrentMonth = year === now.getFullYear() && month === now.getMonth();
     const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
     dom.calendarTitle.textContent = `[ ${months[month].toLowerCase()} ${year} ]`;
     dom.calendarDays.innerHTML = '';
@@ -130,7 +137,7 @@
     const firstDay = new Date(year, month, 1).getDay();
     const daysInMonth = new Date(year, month + 1, 0).getDate();
     const startOffset = (firstDay + 6) % 7;
-    const today = now.getDate();
+    const today = isCurrentMonth ? now.getDate() : -1;
 
     const dueDates = getDueDates();
 
@@ -153,6 +160,7 @@
         el.classList.add('has-due');
         el.title = dueDates[dateStr].join(', ');
         el.addEventListener('click', () => {
+          if (root.todo && root.todo.highlightByDate && root.todo.highlightByDate(dateStr)) return;
           const tasks = dueDates[dateStr].map(t => `\u2022 ${t}`).join('\n');
           appendOutput(`<pre>due ${escapeHtml(dateStr)}:\n${escapeHtml(tasks)}</pre>`, 'info');
         });
@@ -197,8 +205,21 @@
       }
     });
 
-    // Disable browser context menu globally
-    document.addEventListener('contextmenu', e => e.preventDefault());
+    // Allow native right-click inside editors, inputs, and links; keep ambient workspace clean
+    document.addEventListener('contextmenu', e => {
+      if (e.target && e.target.closest && e.target.closest('input, textarea, [contenteditable="true"], a')) return;
+      e.preventDefault();
+    });
+
+    const calPrev = document.getElementById('calPrev');
+    const calNext = document.getElementById('calNext');
+    if (calPrev) calPrev.addEventListener('click', () => { calOffset--; renderCalendar(); });
+    if (calNext) calNext.addEventListener('click', () => { calOffset++; renderCalendar(); });
+    if (dom.calendarTitle) {
+      dom.calendarTitle.addEventListener('click', () => {
+        if (calOffset !== 0) { calOffset = 0; renderCalendar(); }
+      });
+    }
 
     // ALT key blur reveal
     document.addEventListener('keydown', e => {

@@ -20,9 +20,14 @@
 
   function renderMarkdown(md, noteId) {
     let checkIdx = 0;
+    const codeBlocks = [];
     let html = escapeHtml(md);
 
-    html = html.replace(/```(\w*)\n([\s\S]*?)```/g, (_, lang, code) => `<pre><code>${code.trim()}</code></pre>`);
+    // Shield fenced code blocks from subsequent markdown regexes & <br> conversion
+    html = html.replace(/```(\w*)\n([\s\S]*?)```/g, (_, lang, code) => {
+      const idx = codeBlocks.push(`<pre><code>${code.trim()}</code></pre>`) - 1;
+      return `\u0000CB${idx}\u0000`;
+    });
     html = html.replace(/^(\|.+\|)\s*\n(\|[\s\-:|]+\|)\s*\n((?:\|.+\|\s*\n?)+)/gm, (_, header, sep, body) => {
       const thCells = header.split('|').filter(c => c.trim()).map(c => `<th>${c.trim()}</th>`).join('');
       const rows = body.trim().split('\n').map(row => {
@@ -56,6 +61,7 @@
     html = html.replace(/\n/g, '<br>');
     html = html.replace(/<\/(h[1-3]|pre|table|blockquote|hr|ul|div)><br>/g, '</$1>');
     html = html.replace(/<br><(h[1-3]|pre|table|blockquote|hr|ul|div)/g, '<$1');
+    html = html.replace(/(?:<br>)?\u0000CB(\d+)\u0000(?:<br>)?/g, (_, idx) => codeBlocks[Number(idx)] || '');
     return html;
   }
 

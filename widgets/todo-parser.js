@@ -2,8 +2,15 @@
   const root = window.TabOS = window.TabOS || {};
   const { formatDate, parseDateValue, parseLocalDate } = root.utils;
 
+  const PRESET_CATEGORIES = ['personal', 'work', 'study', 'errands'];
+
   function makeId() {
     return `t${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+  }
+
+  function cleanCategory(value) {
+    const c = String(value || '').trim().toLowerCase().replace(/^#/, '').replace(/[^a-z0-9_-]/g, '').slice(0, 16);
+    return c || '';
   }
 
   function normalizeTodo(todo) {
@@ -11,27 +18,30 @@
       id: todo.id || makeId(),
       text: String(todo.text || '').trim() || 'untitled task',
       done: !!todo.done,
-      priority: todo.priority === 'high' ? 'high' : 'low',
+      category: cleanCategory(todo.category),
       due: todo.due || null,
       recur: todo.recur || 'none',
+      pinned: !!todo.pinned,
       createdAt: todo.createdAt || Date.now(),
     };
     if (!['none', 'daily', 'weekly', 'monthly'].includes(next.recur)) next.recur = 'none';
     return next;
   }
 
-  function parseTodoInput(raw) {
+  function parseTodoInput(raw, fallbackCategory = '') {
     let text = raw.trim();
-    let priority = 'low';
+    let category = '';
     let due = null;
     let recur = 'none';
 
-    // Priority tokens: !, !!, !high, #high, #urgent, p1 / !low, #low, p2, p3
-    if (/(^|\s)(!+|!(?:high|urgent)|#(?:high|urgent)|p1)(?=\s|$)/i.test(text)) priority = 'high';
-    text = text.replace(/(^|\s)(!+|!(?:high|urgent|low)|#(?:high|urgent|low)|p[1-3])(?=\s|$)/gi, ' ');
-    text = text.replace(/\b(?:priority|prio):(high|low)\b/gi, (_, p) => {
-      priority = p.toLowerCase();
+    // Category tokens: #work, #study, cat:errands, c:personal, category:work
+    text = text.replace(/\b(?:category|cat|c):([a-z0-9_-]+)/gi, (_, c) => {
+      if (!category) category = cleanCategory(c);
       return '';
+    });
+    text = text.replace(/(^|\s)#([a-z][a-z0-9_-]*)(?=\s|$)/gi, (_, lead, c) => {
+      if (!category) category = cleanCategory(c);
+      return lead;
     });
 
     // Explicit due dates: due:X, @X, "by X", "on X"
@@ -73,7 +83,9 @@
     }).replace(/\s+/g, ' ').trim();
     if (strippedRecur) text = strippedRecur;
 
-    return { text: text.replace(/\s+/g, ' ').trim(), priority, due, recur };
+    if (!category && fallbackCategory) category = cleanCategory(fallbackCategory);
+
+    return { text: text.replace(/\s+/g, ' ').trim(), category, due, recur };
   }
 
   function nextRecurringDue(todo) {
@@ -100,13 +112,16 @@
 
   function formatLine(todo, num) {
     const done = todo.done ? 'x' : ' ';
+    const cat = todo.category ? ` [${todo.category}]` : '';
     const due = todo.due ? ` due:${todo.due}` : '';
     const recur = todo.recur !== 'none' ? ` recur:${todo.recur}` : '';
-    return `${num}. [${done}] ${todo.priority === 'high' ? '!' : '-'} ${todo.text}${due}${recur}`;
+    return `${num}. [${done}] ${todo.text}${cat}${due}${recur}`;
   }
 
   root.todoParser = {
+    PRESET_CATEGORIES,
     makeId,
+    cleanCategory,
     normalizeTodo,
     parseTodoInput,
     nextRecurringDue,

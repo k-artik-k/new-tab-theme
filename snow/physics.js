@@ -6,6 +6,38 @@
     return v < lo ? lo : (v > hi ? hi : v);
   }
 
+  // Distinct hand-packed irregular shape per snowball (clearly varied, never a stamped circle)
+  function makeShape() {
+    const n = 14;
+    const raw = new Array(n);
+    const p1 = Math.random() * Math.PI * 2;
+    const p2 = Math.random() * Math.PI * 2;
+    const p3 = Math.random() * Math.PI * 2;
+    const a1 = 0.045 + Math.random() * 0.055; // noticeable oval/lumpiness
+    const a2 = 0.03 + Math.random() * 0.05;   // 3-lobe hand-packed asymmetry
+    const a3 = 0.018 + Math.random() * 0.028; // smaller organic bumps
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2;
+      const jitter = (Math.random() - 0.5) * 0.07;
+      raw[i] = 1 + Math.sin(a * 2 + p1) * a1 + Math.sin(a * 3 + p2) * a2 + Math.sin(a * 4 + p3) * a3 + jitter;
+    }
+    // One neighbor smoothing pass so contours read as soft packed snow, not jagged spikes
+    const smooth = new Array(n);
+    let sum = 0;
+    for (let i = 0; i < n; i++) {
+      const v = raw[(i - 1 + n) % n] * 0.25 + raw[i] * 0.5 + raw[(i + 1) % n] * 0.25;
+      smooth[i] = clamp(v, 0.84, 1.16);
+      sum += smooth[i];
+    }
+    const mean = sum / n;
+    for (let i = 0; i < n; i++) smooth[i] /= mean;
+    return {
+      profile: smooth,
+      aspectX: 0.91 + Math.random() * 0.18,
+      aspectY: 0.89 + Math.random() * 0.18,
+    };
+  }
+
   class SnowballPhysics {
     constructor(terrain, particles, weather, audio) {
       this.terrain = terrain;
@@ -20,6 +52,7 @@
       this.lastRollTs = 0;
       this.lookX = 0;
       this.lookY = 0;
+      this.swayTime = Math.random() * 20;
       this.hasActiveMotion = false;
     }
 
@@ -37,6 +70,7 @@
           this.balls.splice(idx, 1);
         }
       }
+      const s = makeShape();
       const ball = {
         id: this.nextId++,
         x,
@@ -45,6 +79,12 @@
         mass: Math.max(1, r * r * 0.01),
         vx: 0,
         vy: 0,
+        spin: Math.random() * Math.PI * 2,
+        shape: s.profile,
+        aspectX: s.aspectX,
+        aspectY: s.aspectY,
+        squashX: 1,
+        squashY: 1,
         grounded: false,
         surface: surface || 'roof',
         fallPeakY: y,
@@ -96,15 +136,28 @@
       this.audio.playThud(0.42);
     }
 
+    // Rest Y that keeps the ball flush ON top of the terminal bezel (never poking inside the titlebar!)
+    roofRestY(x, b) {
+      const rRect = this.terrain.roofRect;
+      if (!rRect) return null;
+      const roofY = this.terrain.getSurfaceY('roof', x);
+      if (roofY === null) return null;
+      const surfH = this.terrain.getSurfaceHeight('roof', x);
+      const packSink = Math.min(1.8, surfH * 0.18);
+      const effR = b.r * Math.max(b.aspectY || 1, 1.04);
+      return Math.min(rRect.top - effR, roofY - effR + packSink);
+    }
+
     // Hold + drag creates a tiny snowball that grows naturally as you roll it (no pop-in!)
     gather(x, y, surface) {
       const rRect = this.terrain.roofRect;
       const gx = surface === 'roof' && rRect ? clamp(x, rRect.left + cfg.physics.minBallRadius, rRect.right - cfg.physics.minBallRadius) : x;
       const scooped = this.terrain.plow(surface, gx, 10, 4);
-      const r = clamp(cfg.physics.minBallRadius + Math.min(2.5, scooped * 0.08), cfg.physics.minBallRadius, 8);
-      const sY = this.terrain.getSurfaceY(surface, gx);
-      const baseY = surface === 'roof' && rRect ? rRect.top : this.terrain.height;
-      const by = (sY !== null ? sY : baseY) - r * 0.86;
+      const r = clamp(cfg.physics.minBallRadius + Math.min(2.0, scooped * 0.06), cfg.physics.minBallRadius, 7);
+      const tempBall = { r };
+      const by = surface === 'roof' && rRect
+        ? this.roofRestY(gx, tempBall)
+        : (this.terrain.getSurfaceY(surface, gx) - r * 0.94);
       const ball = this.makeBall(gx, by, r, surface);
       ball.grabbed = true;
       ball.fallPeakY = by;
@@ -147,42 +200,48 @@
       b.y = clamp(y, b.r, this.terrain.height - b.r);
 
       const rRect = this.terrain.roofRect;
-      const roofY = this.terrain.getSurfaceY('roof', b.x);
-      // Treat terminal bar top as a solid floor so shaky downward drags never sink through the titlebar
-      if (roofY !== null && rRect && b.x >= rRect.left - 4 && b.x <= rRect.right + 4 && this.lastGrabY <= rRect.top + 14) {
-        const restRoofY = roofY - b.r * 0.86;
-        if (b.y > restRoofY) b.y = restRoofY;
+      const onRoofSpan = !!rRect && b.x >= rRect.left - 2 && b.x <= rRect.right + 2;
+      const roofRest = onRoofSpan ? this.roofRestY(b.x, b) : null;
+      // Treat terminal bar top as a solid floor so drags never sink into the titlebar border (even at extreme edges!)
+      if (roofRest !== null && this.lastGrabY <= rRect.top - b.r + 18) {
+        if (b.y > roofRest) b.y = roofRest;
       }
 
       const hasGround = this.terrain.hasGroundSnow();
       const gY = this.terrain.getSurfaceY('ground', b.x);
       if (hasGround) {
-        const restGroundY = gY - b.r * 0.86;
+        const restGroundY = gY - b.r * 0.94;
         if (b.y > restGroundY) b.y = restGroundY;
       }
 
-      const onRoof = roofY !== null && Math.abs((roofY - b.r * 0.86) - b.y) < 22;
-      const onGround = hasGround && Math.abs((gY - b.r * 0.86) - b.y) < 24;
+      const onRoof = roofRest !== null && Math.abs(roofRest - b.y) < 18;
+      const onGround = hasGround && Math.abs((gY - b.r * 0.94) - b.y) < 22;
 
       if ((onRoof || onGround) && dist > 0.6) {
         const surf = onRoof ? 'roof' : 'ground';
         b.surface = surf;
-        const taken = this.terrain.plow(surf, b.x, Math.max(12, b.r * 0.72), Math.min(12, dist * 0.25 + 1.0));
+        // Spin organically based on horizontal rolling displacement
+        b.spin += dx / Math.max(6, b.r);
+        const taken = this.terrain.plow(surf, b.x, Math.max(10, b.r * 0.68), Math.min(10, dist * 0.22 + 0.9));
+        // Push a tiny rim of displaced snow slightly ahead of the roll
+        if (taken > 0.4 && Math.abs(dx) > 0.5) {
+          this.terrain.deposit(surf, b.x + Math.sign(dx) * (b.r * 0.92), taken * 0.14);
+        }
         if (b.r < cfg.physics.maxBallRadius) {
           b.rollTime += dt;
           const timeGrow = cfg.physics.rollGrowPerSec * dt;
-          const scoopBonus = taken > 0 ? Math.min(0.45, taken * 0.035) : 0;
+          const scoopBonus = taken > 0 ? Math.min(0.22, taken * 0.022) : 0;
           b.r = Math.min(cfg.physics.maxBallRadius, b.r + timeGrow + scoopBonus);
           b.mass = Math.max(1, b.r * b.r * 0.01);
         }
         b.x = clamp(b.x, b.r, this.terrain.width - b.r);
         // Grow upward above the solid surface instead of pushing into the titlebar or bottom edge
         if (onRoof && rRect) {
-          const ry2 = this.terrain.getSurfaceY('roof', b.x);
-          if (ry2 !== null) b.y = Math.min(b.y, ry2 - b.r * 0.86);
+          const ry2 = this.roofRestY(b.x, b);
+          if (ry2 !== null) b.y = Math.min(b.y, ry2);
         } else if (onGround) {
           const gy2 = this.terrain.getSurfaceY('ground', b.x);
-          b.y = Math.min(b.y, gy2 - b.r * 0.86);
+          b.y = Math.min(b.y, gy2 - b.r * 0.94);
         }
         if (Math.random() < 0.25) this.audio.playBrush(0.24);
       }
@@ -239,9 +298,22 @@
 
       this.terrain.addMound(surf, cx, 76, Math.min(34, Math.max(16, totalSnow)));
       const sy = this.terrain.getSurfaceY(surf, cx);
-      this.particles.emitPuffs(cx, sy !== null ? sy : baseBall.y, 8, 0, -18, 28, 36);
+      this.particles.emitPuffs(cx, sy !== null ? sy : baseBall.y, 12, this.weather.getWindPx() * 0.2, -22, 32, 42);
       this.audio.playThud(0.55);
       this.recomputeRoles();
+    }
+
+    collapseSnowman(ball) {
+      if (!ball) return false;
+      let rootBall = ball;
+      while (rootBall.stackParent) {
+        const p = this.findById(rootBall.stackParent);
+        if (!p) break;
+        rootBall = p;
+      }
+      if (!this.hasChild(rootBall.id)) return false;
+      this.toppleIntoMound(rootBall, null);
+      return true;
     }
 
     tryStack(ball) {
@@ -323,17 +395,28 @@
       const hasGround = roofFilled || this.terrain.hasGroundSnow();
       const w = this.terrain.width;
       const h = this.terrain.height;
+      const liveWind = this.weather.liveWind;
+      this.swayTime += dt;
       let active = !!this.grabbed;
 
       for (let i = this.balls.length - 1; i >= 0; i--) {
         const b = this.balls[i];
+        // Smoothly relax landing squash back to natural packed shape
+        b.squashX += (1 - b.squashX) * Math.min(1, dt * 11);
+        b.squashY += (1 - b.squashY) * Math.min(1, dt * 11);
         if (b.grabbed || b.stackParent) continue;
 
         const prevY = b.y;
+        const prevVy = b.vy;
+        const windAccel = (liveWind * phys.windPushScale) / Math.max(1, b.mass * 0.65);
+        b.vx += windAccel * dt * (b.grounded ? 0.35 : 1);
         b.vy += phys.gravity * dt;
         b.vx *= Math.pow(phys.airDrag, dt * 60);
         b.x += b.vx * dt;
         b.y += b.vy * dt;
+        if (!b.grounded && Math.abs(b.vx) > 8) {
+          b.spin += (b.vx * dt) / Math.max(10, b.r * 2.2);
+        }
 
         // Track highest point reached during free fall
         if (b.y < b.fallPeakY) b.fallPeakY = b.y;
@@ -342,25 +425,32 @@
         if (b.x - b.r < 0) { b.x = b.r; b.vx = 0; }
         else if (b.x + b.r > w) { b.x = w - b.r; b.vx = 0; }
 
-        // Terminal-window roof collider
+        // Terminal-window roof collider (flush on top of bezel — never sinks inside!)
         let landedRoof = false;
-        if (roof) {
+        if (roof && b.x >= roof.left - 2 && b.x <= roof.right + 2) {
+          const restY = this.roofRestY(b.x, b);
           const roofY = this.terrain.getSurfaceY('roof', b.x);
-          if (roofY !== null && b.vy >= 0 && prevY + b.r <= roofY + 20 && b.y + b.r * 0.86 >= roofY) {
+          if (restY !== null && roofY !== null && b.vy >= 0 && prevY <= restY + 18 && b.y >= restY) {
             const impact = Math.abs(b.vy);
-            const dropHeight = (roofY - b.r * 0.86) - b.fallPeakY;
+            const dropHeight = restY - b.fallPeakY;
             if (dropHeight >= phys.splatHeight || impact >= phys.splatSpeed) {
-              // Dropped/thrown from height -> breaks back into snow!
               this.splatIntoSnow(b, 'roof', b.x);
               this.balls.splice(i, 1);
               continue;
             }
-            b.y = roofY - b.r * 0.86;
+            if (!b.grounded && prevVy > 110) {
+              const s = Math.min(0.14, prevVy / 2800);
+              b.squashX = 1 + s;
+              b.squashY = 1 - s;
+              this.audio.playThud(Math.min(0.35, prevVy / 900));
+            }
+            b.y = restY;
             b.vy = 0;
             const slope = this.terrain.getSlope('roof', b.x);
-            b.vx += slope * 120 * dt;
+            b.vx += slope * 135 * dt;
             b.vx *= Math.pow(phys.groundFriction, dt * 60 * 0.65);
-            if (Math.abs(b.vx) < 4) b.vx = 0;
+            if (Math.abs(b.vx) < 3) b.vx = 0;
+            else b.spin += (b.vx * dt) / Math.max(6, b.r);
             b.grounded = true;
             b.surface = 'roof';
             b.fallPeakY = b.y;
@@ -372,20 +462,28 @@
         if (!landedRoof) {
           if (hasGround) {
             const gY = this.terrain.getSurfaceY('ground', b.x);
-            if (b.y + b.r * 0.86 >= gY) {
+            const restG = gY - b.r * 0.94;
+            if (b.y >= restG) {
               const impact = Math.abs(b.vy);
-              const dropHeight = (gY - b.r * 0.86) - b.fallPeakY;
+              const dropHeight = restG - b.fallPeakY;
               if (dropHeight >= phys.splatHeight || impact >= phys.splatSpeed) {
                 this.splatIntoSnow(b, 'ground', b.x);
                 this.balls.splice(i, 1);
                 continue;
               }
-              b.y = gY - b.r * 0.86;
+              if (!b.grounded && prevVy > 110) {
+                const s = Math.min(0.14, prevVy / 2800);
+                b.squashX = 1 + s;
+                b.squashY = 1 - s;
+                this.audio.playThud(Math.min(0.35, prevVy / 900));
+              }
+              b.y = restG;
               b.vy = 0;
               const slope = this.terrain.getSlope('ground', b.x);
-              b.vx += slope * 130 * dt;
+              b.vx += slope * 145 * dt;
               b.vx *= Math.pow(phys.rollingResistance * phys.groundFriction, dt * 60 * 0.35);
-              if (Math.abs(b.vx) < 4) b.vx = 0;
+              if (Math.abs(b.vx) < 3) b.vx = 0;
+              else b.spin += (b.vx * dt) / Math.max(6, b.r);
               b.grounded = true;
               b.surface = 'ground';
               b.fallPeakY = b.y;
@@ -404,7 +502,7 @@
         if (Math.abs(b.vy) < 90 && Math.abs(b.vx) < 120) {
           this.tryStack(b);
         }
-        if (Math.abs(b.vx) > 3 || Math.abs(b.vy) > 3) active = true;
+        if (Math.abs(b.vx) > 3 || Math.abs(b.vy) > 3 || Math.abs(b.squashX - 1) > 0.01) active = true;
       }
 
       // Snowball-snowball collisions
@@ -440,7 +538,9 @@
               rootBall = p;
             }
             this.toppleIntoMound(rootBall, hitter);
-            return;
+            active = true;
+            i = this.balls.length;
+            break;
           }
 
           if (!aStatic && !bStatic) {
@@ -466,13 +566,16 @@
         }
       }
 
-      // Pure static physical positioning for stacked snowman tiers + natural cursor eye tracking
+      // Static physical positioning for stacked snowman tiers + subtle wind lean + cursor eye tracking
       for (const b of this.balls) {
         if (!b.stackParent) continue;
         const p = this.findById(b.stackParent);
         if (!p) { b.stackParent = null; b.role = null; continue; }
 
-        b.x = p.x + b.stackOffsetX;
+        const windSway = Math.abs(liveWind) > 0.7
+          ? (liveWind * 0.45 + Math.sin(this.swayTime * 2.4 + b.id) * Math.min(1.4, Math.abs(liveWind) * 0.4))
+          : 0;
+        b.x = p.x + b.stackOffsetX + windSway;
         b.y = p.y - p.r - b.r * 0.56;
         b.surface = p.surface;
 

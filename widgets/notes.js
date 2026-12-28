@@ -20,10 +20,14 @@
 
   let notes = storage.getJson(storage.keys.notes, []).map(normalizeNote).filter(n => n.text);
   let editingId = null;
+  let editingOriginalText = '';
+  let discardArmed = false;
+  let discardTimer = null;
   let previewActive = false;
   let previewDebounce = null;
   let searchQuery = '';
-  let lastDeleted = null;
+  const UNDO_MAX = 10;
+  const undoStack = [];
   const COMPACT_THRESHOLD = 6;
   const expandedIds = new Set();
 
@@ -92,6 +96,8 @@
     const fromIdx = notes.findIndex(n => n.id === fromId);
     const toIdx = notes.findIndex(n => n.id === toId);
     if (fromIdx < 0 || toIdx < 0) return;
+    // Only reorder within the same pinned/unpinned section so drops never snap back unexpectedly
+    if (!!notes[fromIdx].pinned !== !!notes[toIdx].pinned) return;
     const [moved] = notes.splice(fromIdx, 1);
     notes.splice(toIdx, 0, moved);
     save();
@@ -103,16 +109,16 @@
     if (!note) return null;
     notes.splice(index, 1);
     expandedIds.delete(note.id);
-    lastDeleted = { note, index, at: Date.now() };
+    undoStack.push({ note, index, at: Date.now() });
+    if (undoStack.length > UNDO_MAX) undoStack.shift();
     save();
     render();
     return note;
   }
 
   function restoreLastDeleted() {
-    if (!lastDeleted) return null;
-    const { note, index } = lastDeleted;
-    lastDeleted = null;
+    if (!undoStack.length) return null;
+    const { note, index } = undoStack.pop();
     notes.splice(Math.min(index, notes.length), 0, note);
     save();
     render();
@@ -187,12 +193,13 @@
     if (els.search) els.search.style.display = (compact || searchQuery) ? 'block' : 'none';
 
     const q = searchQuery.trim().toLowerCase();
-    const view = orderedNotes().filter(n => !q || n.text.toLowerCase().includes(q));
+    const ordered = orderedNotes().map((note, idx) => ({ note, num: idx + 1 }));
+    const view = ordered.filter(({ note }) => !q || note.text.toLowerCase().includes(q));
 
-    els.container.innerHTML = view.map(note => {
+    els.container.innerHTML = view.map(({ note, num }) => {
       const lines = note.text.split('\n');
       const bodyText = lines.slice(1).join('\n').trim();
-      const title = escapeHtml(truncate(note.text, 28));
+      const title = escapeHtml(truncate(note.text, 26));
       const pinCls = note.pinned ? ' pinned' : '';
       const tagsHtml = renderTags(note);
       if (compact) {
@@ -200,6 +207,7 @@
         return `<article class="note-card compact${isOpen ? ' expanded' : ''}${pinCls}" draggable="true" data-id="${escapeHtml(note.id)}">` +
           `<div class="note-card-header">` +
             `<span class="note-card-toggle">${isOpen ? 'v' : '&gt;'}</span>` +
+            `<span class="note-card-num">${num}.</span>` +
             `<span class="note-card-title">${title}</span>` +
             `<button type="button" class="note-card-pin${pinCls}" title="Pin">${note.pinned ? '*' : '·'}</button>` +
             `<button type="button" class="note-card-edit" title="Edit">edit</button>` +
@@ -209,6 +217,7 @@
       }
       return `<article class="note-card${pinCls}" draggable="true" data-id="${escapeHtml(note.id)}">` +
         `<div class="note-card-header">` +
+          `<span class="note-card-num">${num}.</span>` +
           `<span class="note-card-title">${title}</span>` +
           `<button type="button" class="note-card-pin${pinCls}" title="Pin">${note.pinned ? '*' : '·'}</button>` +
         `</div>` +
@@ -245,17 +254,39 @@
     return note;
   }
 
+  function resetDiscardGuard() {
+    discardArmed = false;
+    clearTimeout(discardTimer);
+    if (els.close) {
+      els.close.textContent = 'x';
+      els.close.classList.remove('confirm-discard');
+    }
+  }
+
   function open(id) {
     editingId = id;
     const found = id ? notes.find(n => n.id === id) : null;
     els.editor.value = found ? found.text : (storage.getRaw(storage.keys.noteDraft) || '');
+    editingOriginalText = found ? found.text : '';
+    resetDiscardGuard();
     els.remove.style.display = found ? 'block' : 'none';
     els.modal.classList.add('show');
     updatePreview();
     els.editor.focus();
   }
 
-  function close() {
+  function close(force = false) {
+    if (!force && editingId !== null && els.editor && els.editor.value !== editingOriginalText && !discardArmed) {
+      discardArmed = true;
+      if (els.close) {
+        els.close.textContent = 'discard?';
+        els.close.classList.add('confirm-discard');
+      }
+      clearTimeout(discardTimer);
+      discardTimer = setTimeout(resetDiscardGuard, 2500);
+      return;
+    }
+    resetDiscardGuard();
     els.modal.classList.remove('show');
     previewActive = false;
     const body = els.modal.querySelector('.modal-body');
@@ -276,7 +307,7 @@
     }
     save();
     render();
-    close();
+    close(true);
   }
 
   function togglePreviewMode() {
@@ -329,6 +360,13 @@
       const hits = list.map((n, i) => ({ n, i })).filter(({ n }) => n.text.toLowerCase().includes(q));
       if (!hits.length) { appendOutput('no match', 'info'); return true; }
       appendOutput(`<pre>${escapeHtml(hits.map(({ n, i }) => `${i + 1}. ${truncate(n.text, 44)}`).join('\n'))}</pre>`, 'info');
+      return true;
+    }
+    if (sub === 'edit' || sub === 'open') {
+      const idx = Number(words[2]) - 1;
+      const target = list[idx];
+      if (!target) { appendOutput('note edit &lt;n&gt;', 'error'); return true; }
+      open(target.id);
       return true;
     }
     if (sub === 'del' || sub === 'rm' || sub === 'delete') {
@@ -384,10 +422,10 @@
       } else {
         clearDraft();
       }
-      close();
+      close(true);
     });
-    els.close.addEventListener('click', close);
-    els.modal.addEventListener('click', e => { if (e.target === els.modal) close(); });
+    els.close.addEventListener('click', () => close(false));
+    els.modal.addEventListener('click', e => { if (e.target === els.modal) close(false); });
     if (els.search) {
       els.search.addEventListener('input', () => {
         searchQuery = els.search.value;
@@ -395,7 +433,7 @@
       });
     }
     document.addEventListener('keydown', e => {
-      if (e.key === 'Escape' && els.modal.classList.contains('show')) close();
+      if (e.key === 'Escape' && els.modal.classList.contains('show')) close(false);
     });
     if (els.togglePreview) els.togglePreview.addEventListener('click', togglePreviewMode);
     if (els.editor) {
@@ -424,6 +462,6 @@
     openNew: () => open(null),
     handleSub,
     undoDelete: restoreLastDeleted,
-    lastDeletedAt: () => (lastDeleted ? lastDeleted.at : 0),
+    lastDeletedAt: () => (undoStack.length ? undoStack[undoStack.length - 1].at : 0),
   };
 })();

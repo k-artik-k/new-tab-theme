@@ -7,6 +7,7 @@
     distro: 'tabos',
     accent: '#39c5bb',
     startupAnim: true,
+    searchEngine: 'google',
   };
 
   const DEFAULT_RAIN = {
@@ -23,6 +24,7 @@
     weather: 'calm',
     windOffset: 0,
     sound: false,
+    persist: false,
   };
 
   const keys = {
@@ -33,6 +35,8 @@
     notes: 'stickyNotes',
     noteDraft: 'noteDraft',
     todos: 'todos',
+    todoGroups: 'todoGroups',
+    todoFilter: 'todoFilter',
     rain: 'rainSettings',
     snow: 'snowSettings',
     factMode: 'factMode',
@@ -40,6 +44,7 @@
     blurState: 'blurState',
     widgetVisibility: 'widgetVisibility',
     countdowns: 'countdowns',
+    snowSnapshot: 'snowSnapshot',
   };
 
   function safeJson(key, fallback) {
@@ -110,6 +115,8 @@
         `${keys.notes}: notes`,
         `${keys.noteDraft}: unsaved note draft`,
         `${keys.todos}: tasks`,
+        `${keys.todoGroups}: custom task groups`,
+        `${keys.todoFilter}: active task group tab`,
         `${keys.rain}: rain settings`,
         `${keys.snow}: snow settings`,
         `${keys.factMode}: fact mode`,
@@ -117,6 +124,7 @@
         `${keys.blurState}: blur state`,
         `${keys.widgetVisibility}: widget visibility`,
         `${keys.countdowns}: countdowns`,
+        `${keys.snowSnapshot}: optional snowdrift snapshot`,
       ];
     },
   };

@@ -47,7 +47,7 @@
           { x: 13, y: 11, startX: 13, startY: 11, color: C.red, scatter: { x: 1, y: 1 } },
           { x: 14, y: 11, startX: 14, startY: 11, color: C.green, scatter: { x: 26, y: 1 } },
           { x: 13, y: 10, startX: 13, startY: 10, color: C.blue, scatter: { x: 1, y: 21 } },
-          { x: 14, y: 10, startX: 14, startY: 10, color: C.magenta || '#d2a6ff', scatter: { x: 26, y: 21 } },
+          { x: 14, y: 10, startX: 14, startY: 10, color: C.magenta, scatter: { x: 26, y: 21 } },
         ],
         lastMove: 0,
         lastGhost: 0,

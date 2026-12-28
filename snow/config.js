@@ -17,15 +17,16 @@
     },
     terrain: {
       cellWidth: 3,
-      groundMaxCap: 72,
-      roofMaxCap: 56,
+      groundMaxCap: 2400,    // unbounded relative to viewport: fills entire tab if left unattended
+      roofMaxCap: 74,        // deep natural drift on top of terminal titlebar
       roofFillAvg: 14,
       roofFillCoverage: 0.9,
       roofFillMinCol: 4,
       roofFrostRate: 0.14,   // multiplied by density -> ~50s calm, ~18s blizzard
-      groundFrostRate: 0.11,
-      maxSlope: 1.15,
-      relaxRate: 0.07,
+      groundFrostRate: 0.16, // builds cozy drift quickly, fills whole tab when unattended
+      maxSlope: 1.05,
+      relaxRate: 0.08,
+      windErodeThreshold: 9, // px of piled snow before wind lifts spindrift grains
     },
     physics: {
       hoverClearDelayMs: 1000, // wait 1s hovering over snow before clearing so user can grab/roll balls easily
@@ -34,14 +35,15 @@
       splatSpeed: 790,
       maxSnowballs: 16,
       minBallRadius: 5,      // starts tiny & rolls up smoothly (no pop!)
-      maxBallRadius: 62,     // grows huge (~124px diameter) the longer you roll it
-      rollGrowPerSec: 7.5,   // continuous radius growth (px/s) while rolling
+      maxBallRadius: 34,     // realistic ~68px max diameter (no oversized beach balls)
+      rollGrowPerSec: 4.0,   // steady, controlled radius growth (px/s) while rolling
       restitution: 0.0,
-      groundFriction: 0.86,
-      rollingResistance: 0.96,
+      groundFriction: 0.87,
+      rollingResistance: 0.965,
       airDrag: 0.994,
       collapseImpulse: 220,
       maxThrowSpeed: 980,
+      windPushScale: 42,     // gentle horizontal force on light/airborne balls in strong wind
     },
     perf: {
       ambientFps: 30,
