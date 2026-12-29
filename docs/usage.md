@@ -37,7 +37,7 @@ Tasks live in the top 80% of the right column. Active tasks are numbered `#1, #2
 - `t edit <id> <new text>` renames a task and keeps its ID, state, and existing flags if you omit them.
 - `t pin <id>` pins one active task as your focus task in the terminal title bar (`t unpin` or completing/deleting it clears the pin).
 - `t cat <id> <group|clear>`, `t due <id> <date|clear>`, `t recur <id> none|daily|weekly|monthly`, `t move <from> <to>`, `t del <id>`, `t clear` manage tasks.
-- `t group [ls|add|del|reset] <name>` manages group tabs. You can also click `+` beside the tabs to create a group, or click `×` on the active group tab to delete it.
+- `t group [ls|add|del|reset] <name>` manages group tabs (groups can only be removed from the terminal). You can click `+` beside the tabs to create a group.
 - Flags: `#group` (or `cat:group`), `@today`/`@tmr`/`@fri`/`@+3d`/`@25-12`/`@2026-12-25`, and `daily`/`weekly`/`monthly`.
 
 Click a date with a dot on the calendar to highlight matching tasks in the task list (if the task panel is hidden, TabOS prints those due tasks in the terminal instead).

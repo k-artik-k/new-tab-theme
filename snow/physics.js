@@ -148,16 +148,18 @@
       return Math.min(rRect.top - effR, roofY - effR + packSink);
     }
 
-    // Hold + drag creates a tiny snowball that grows naturally as you roll it (no pop-in!)
+    // Hold + drag creates a visible packed snowball that grows naturally as you roll it (no pop-in!)
     gather(x, y, surface) {
       const rRect = this.terrain.roofRect;
       const gx = surface === 'roof' && rRect ? clamp(x, rRect.left + cfg.physics.minBallRadius, rRect.right - cfg.physics.minBallRadius) : x;
-      const scooped = this.terrain.plow(surface, gx, 10, 4);
-      const r = clamp(cfg.physics.minBallRadius + Math.min(2.0, scooped * 0.06), cfg.physics.minBallRadius, 7);
+      const scooped = this.terrain.plow(surface, gx, 12, 4.5);
+      const baseMin = surface === 'ground' ? 7 : cfg.physics.minBallRadius;
+      const r = clamp(baseMin + Math.min(2.5, scooped * 0.08), baseMin, 9.5);
       const tempBall = { r };
+      const gY = this.terrain.getSurfaceY('ground', gx);
       const by = surface === 'roof' && rRect
         ? this.roofRestY(gx, tempBall)
-        : (this.terrain.getSurfaceY(surface, gx) - r * 0.94);
+        : Math.max(r + 4, gY - r * 0.94);
       const ball = this.makeBall(gx, by, r, surface);
       ball.grabbed = true;
       ball.fallPeakY = by;
@@ -209,13 +211,13 @@
 
       const hasGround = this.terrain.hasGroundSnow();
       const gY = this.terrain.getSurfaceY('ground', b.x);
+      const restGroundY = hasGround ? Math.max(b.r + 4, gY - b.r * 0.94) : this.terrain.height;
       if (hasGround) {
-        const restGroundY = gY - b.r * 0.94;
         if (b.y > restGroundY) b.y = restGroundY;
       }
 
       const onRoof = roofRest !== null && Math.abs(roofRest - b.y) < 18;
-      const onGround = hasGround && Math.abs((gY - b.r * 0.94) - b.y) < 22;
+      const onGround = hasGround && Math.abs(restGroundY - b.y) < 36;
 
       if ((onRoof || onGround) && dist > 0.6) {
         const surf = onRoof ? 'roof' : 'ground';
@@ -241,7 +243,7 @@
           if (ry2 !== null) b.y = Math.min(b.y, ry2);
         } else if (onGround) {
           const gy2 = this.terrain.getSurfaceY('ground', b.x);
-          b.y = Math.min(b.y, gy2 - b.r * 0.94);
+          b.y = Math.max(b.r + 4, Math.min(b.y, gy2 - b.r * 0.94));
         }
         if (Math.random() < 0.25) this.audio.playBrush(0.24);
       }
@@ -462,7 +464,7 @@
         if (!landedRoof) {
           if (hasGround) {
             const gY = this.terrain.getSurfaceY('ground', b.x);
-            const restG = gY - b.r * 0.94;
+            const restG = Math.max(b.r + 4, gY - b.r * 0.94);
             if (b.y >= restG) {
               const impact = Math.abs(b.vy);
               const dropHeight = restG - b.fallPeakY;

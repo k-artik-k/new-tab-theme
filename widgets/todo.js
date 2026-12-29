@@ -86,34 +86,16 @@
     els.filters.appendChild(allBtn);
 
     groups.forEach(g => {
-      const isActive = filter === g;
-      const wrap = document.createElement('span');
-      wrap.className = `todo-filter-wrap${isActive ? ' active' : ''}`;
-
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = `todo-filter${isActive ? ' active' : ''}`;
+      btn.className = `todo-filter${filter === g ? ' active' : ''}`;
       btn.textContent = g;
       btn.addEventListener('click', () => {
         setFilter(g);
         renderFilters();
         render();
       });
-
-      wrap.appendChild(btn);
-      if (isActive) {
-        const del = document.createElement('button');
-        del.type = 'button';
-        del.className = 'todo-filter-del';
-        del.title = `Remove ${g}`;
-        del.textContent = '×';
-        del.addEventListener('click', e => {
-          e.stopPropagation();
-          removeGroup(g);
-        });
-        wrap.appendChild(del);
-      }
-      els.filters.appendChild(wrap);
+      els.filters.appendChild(btn);
     });
 
     const addBtn = document.createElement('button');

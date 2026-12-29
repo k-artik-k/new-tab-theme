@@ -27,8 +27,8 @@ This page covers real errors and limits visible in the TabOS code, and how to fi
 
 ## Right-click menu does not appear
 
-- **Why:** `core/ui.js` blocks the browser context menu outside `input`, `textarea`, `[contenteditable="true"]`, and `a` elements to keep the workspace clean.
-- **Fix:** Right-click directly inside a text input, note editor, or link.
+- **Why:** `core/ui.js` disables the browser context menu across all of TabOS (`e.preventDefault()` on `contextmenu`), and `style.css` sets `user-select: none` on UI text outside `input`, `textarea`, and `[contenteditable="true"]`.
+- **Fix:** Use keyboard shortcuts (`Ctrl+C`, `Ctrl+V`, `Ctrl+X`, `Ctrl+A`) inside text inputs and editors.
 
 ## Countdown finished without a sound
 

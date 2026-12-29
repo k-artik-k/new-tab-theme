@@ -52,6 +52,10 @@
     traceOrganicBall(ctx, b);
     ctx.fillStyle = pal.snow;
     ctx.fill();
+    // Hairline dark occlusion rim: invisible on midnight bg, keeps white balls legible on white snowbanks
+    ctx.strokeStyle = 'rgba(10,14,20,0.16)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
     ctx.restore();
   }
 

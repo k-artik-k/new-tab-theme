@@ -123,7 +123,16 @@
 
     isBlockedTarget(target) {
       if (!target || !target.closest) return false;
-      return !!target.closest('.terminal-window, .todo-panel, .sticky-panel, .calendar-panel, .fact-bar, .modal-overlay.show, button, input, textarea, a');
+      return !!target.closest('.terminal-window, .todo-panel, .sticky-panel, .calendar-panel, .countdown-panel, .fact-bar, .modal-overlay.show, button, input, textarea, a');
+    }
+
+    hasSnowNear(surf, x, radiusPx = 12) {
+      if (!surf) return false;
+      const step = this.terrain.cellW || 3;
+      for (let dx = -radiusPx; dx <= radiusPx; dx += step) {
+        if (this.terrain.getSurfaceHeight(surf, x + dx) > 0.8) return true;
+      }
+      return false;
     }
 
     isScrollableTarget(target) {
@@ -238,7 +247,7 @@
         const onRoofSnow = this.isOnRoofSnow(e.clientX, e.clientY, e.target);
         const surf = onRoofSnow ? 'roof' : this.getSnowSurfaceAt(e.clientX, e.clientY);
         const blocked = this.isBlockedTarget(e.target) && !this.hoveredBall && !onRoofSnow;
-        const hasSnow = !blocked && !!surf && this.terrain.getSurfaceHeight(surf, e.clientX) > 1.5;
+        const hasSnow = !blocked && !!surf && this.hasSnowNear(surf, e.clientX);
         this.updateCursor(hasSnow);
 
         if (blocked || !surf) {
@@ -292,7 +301,7 @@
         if (this.isBlockedTarget(e.target) && !onRoofSnow) return;
 
         const surf = onRoofSnow ? 'roof' : this.getSnowSurfaceAt(e.clientX, e.clientY);
-        if (surf && this.terrain.getSurfaceHeight(surf, e.clientX) > 1.5) {
+        if (surf && this.hasSnowNear(surf, e.clientX)) {
           this.pendingGather = { x: e.clientX, y: e.clientY, surface: surf };
           this.hoverEnterTs = 0;
           this.pointer.down = true;

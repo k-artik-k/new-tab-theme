@@ -205,9 +205,8 @@
       }
     });
 
-    // Allow native right-click inside editors, inputs, and links; keep ambient workspace clean
+    // Disable native right-click menu across TabOS
     document.addEventListener('contextmenu', e => {
-      if (e.target && e.target.closest && e.target.closest('input, textarea, [contenteditable="true"], a')) return;
       e.preventDefault();
     });
 
